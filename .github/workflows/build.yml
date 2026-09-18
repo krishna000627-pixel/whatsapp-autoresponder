@@ -2,18 +2,16 @@ name: WA Auto Responder CI
 
 on:
   push:
-    branches:
-      - main
+    branches: [ main ]
   workflow_dispatch:
     inputs:
       release:
-        description: Create GitHub Release
+        description: 'Create GitHub Release'
         required: false
-        default: "false"
+        default: 'false'
 
 jobs:
   build:
-    name: Build WhatsApp Auto Responder APK
     runs-on: ubuntu-latest
 
     defaults:
@@ -21,27 +19,17 @@ jobs:
         working-directory: whatsapp-autoresponder
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
-          java-version: "17"
           distribution: temurin
-          cache: gradle
+          java-version: "17"
 
-      - name: Cache Gradle
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('whatsapp-autoresponder/**/*.gradle*', 'whatsapp-autoresponder/**/gradle-wrapper.properties') }}
-          restore-keys: |
-            ${{ runner.os }}-gradle-
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
 
-      - name: Set up signing keystore
+      - name: Setup Keystore
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -49,65 +37,28 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           mkdir -p app
-
-          STORE_PASSWORD="${KEYSTORE_PASSWORD:-WaGroq@2024}"
-          ALIAS="${KEY_ALIAS:-wa_key}"
-          PASSWORD="${KEY_PASSWORD:-WaGroq@2024}"
-
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 --decode > app/keystore.jks
           else
-            keytool -genkeypair \
-              -alias "$ALIAS" \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -keystore app/keystore.jks \
-              -storepass "$STORE_PASSWORD" \
-              -keypass "$PASSWORD" \
-              -dname "CN=Krishna,O=Dev,C=IN" \
-              -noprompt
+            keytool -genkeypair -alias "${KEY_ALIAS:-wa_key}" -keyalg RSA -keysize 2048 \
+              -validity 10000 -keystore app/keystore.jks \
+              -storepass "${KEYSTORE_PASSWORD:-WaGroq@2024}" \
+              -keypass "${KEY_PASSWORD:-WaGroq@2024}" \
+              -dname "CN=Krishna,O=Dev,C=IN" -noprompt
           fi
-
           cat > local.properties << EOF
           KEYSTORE_FILE=app/keystore.jks
-          KEYSTORE_PATH=app/keystore.jks
-          KEYSTORE_PASSWORD=$STORE_PASSWORD
-          KEY_ALIAS=$ALIAS
-          KEY_PASSWORD=$PASSWORD
+          KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD}
+          KEY_ALIAS=${KEY_ALIAS}
+          KEY_PASSWORD=${KEY_PASSWORD}
           EOF
 
-      - name: Make Gradle executable
-        run: chmod +x ./gradlew
-
       - name: Build release APK
-        run: ./gradlew assembleRelease --stacktrace
+        run: gradle assembleRelease --stacktrace
 
-      - name: Upload release APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: WA-AutoResponder-${{ github.run_number }}
           path: whatsapp-autoresponder/app/build/outputs/apk/release/*.apk
           retention-days: 30
-
-      - name: Get version information
-        if: github.event.inputs.release == 'true'
-        id: version
-        run: |
-          CODE=$(grep 'versionCode' app/build.gradle | grep -o '[0-9]*' | head -1)
-          NAME=$(grep 'versionName' app/build.gradle | grep -o '".*"' | tr -d '"' | head -1)
-
-          echo "code=$CODE" >> "$GITHUB_OUTPUT"
-          echo "name=$NAME" >> "$GITHUB_OUTPUT"
-          echo "tag=v$NAME-$CODE" >> "$GITHUB_OUTPUT"
-
-      - name: Create GitHub Release
-        if: github.event.inputs.release == 'true'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          name: WA Auto Responder v${{ steps.version.outputs.name }}
-          body: Build #${{ github.run_number }}
-          files: whatsapp-autoresponder/app/build/outputs/apk/release/*.apk
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
