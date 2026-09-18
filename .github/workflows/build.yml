@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: 'Create GitHub Release'
+        description: "Create GitHub Release"
         required: false
-        default: 'false'
+        default: "false"
 
 jobs:
   build:
@@ -41,6 +41,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           mkdir -p app
+
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 --decode > app/keystore.jks
           else
@@ -68,3 +69,24 @@ jobs:
           name: WA-AutoResponder-${{ github.run_number }}
           path: whatsapp-autoresponder/app/build/outputs/apk/release/*.apk
           retention-days: 30
+
+      - name: Get version information
+        if: github.event.inputs.release == 'true'
+        id: version
+        run: |
+          CODE=$(grep 'versionCode' app/build.gradle | grep -o '[0-9]*' | head -1)
+          NAME=$(grep 'versionName' app/build.gradle | grep -o '".*"' | tr -d '"' | head -1)
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "tag=v$NAME-$CODE" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release
+        if: github.event.inputs.release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: WA Auto Responder v${{ steps.version.outputs.name }}
+          body: "Build #${{ github.run_number }}"
+          files: whatsapp-autoresponder/app/build/outputs/apk/release/*.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
