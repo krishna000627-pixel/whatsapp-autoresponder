@@ -1,23 +1,74 @@
-- name: Build release APK
-  run: |
-    set -e
+name: Build APK
 
-    PROJECT_DIR="$(find "$GITHUB_WORKSPACE" \
-      -type f -name "settings.gradle" \
-      -not -path "*/.gradle/*" \
-      -print -quit | xargs dirname)"
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
 
-    if [ -z "$PROJECT_DIR" ]; then
-      echo "ERROR: Gradle project was not found."
-      exit 1
-    fi
+permissions:
+  contents: write
 
-    echo "Building from:"
-    echo "$PROJECT_DIR"
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
 
-    cd "$PROJECT_DIR"
-    pwd
-    test -f settings.gradle
-    test -f app/build.gradle
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
 
-    gradle assembleRelease --stacktrace
+      - name: Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Restore release keystore
+        env:
+          ARIA_KEYSTORE_BASE64: ${{ secrets.ARIA_KEYSTORE_BASE64 }}
+          ARIA_KEYSTORE_PASSWORD: ${{ secrets.ARIA_KEYSTORE_PASSWORD }}
+          ARIA_KEY_ALIAS: ${{ secrets.ARIA_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          mkdir -p keystore
+          printf '%s' "$ARIA_KEYSTORE_BASE64" | tr -d '\r\n\t ' | base64 --decode > keystore/aria-release.jks
+          test -s keystore/aria-release.jks
+          keytool -list -keystore keystore/aria-release.jks -storepass "$ARIA_KEYSTORE_PASSWORD" -alias "$ARIA_KEY_ALIAS" >/dev/null
+          echo "Keystore OK."
+
+      - name: Build release APK
+        env:
+          ARIA_KEYSTORE_FILE: ${{ github.workspace }}/keystore/aria-release.jks
+          ARIA_KEYSTORE_PASSWORD: ${{ secrets.ARIA_KEYSTORE_PASSWORD }}
+          ARIA_KEY_ALIAS: ${{ secrets.ARIA_KEY_ALIAS }}
+          ARIA_KEY_PASSWORD: ${{ secrets.ARIA_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          gradle :app:assembleRelease --no-daemon --stacktrace
+          APK=app/build/outputs/apk/release/app-release.apk
+          test -s "$APK"
+          unzip -tq "$APK"
+          "$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)" verify --print-certs "$APK"
+
+      - name: Read version
+        id: ver
+        run: echo "name=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-reply-v${{ steps.ver.outputs.name }}
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.name }}
+          name: Aria Reply v${{ steps.ver.outputs.name }}
+          files: app/build/outputs/apk/release/app-release.apk

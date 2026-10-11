@@ -1,0 +1,80 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@color/aria_bg">
+
+    <FrameLayout
+        android:id="@+id/page"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/aria_border" />
+
+    <LinearLayout
+        android:id="@+id/navBar"
+        android:layout_width="match_parent"
+        android:layout_height="64dp"
+        android:orientation="horizontal"
+        android:background="@color/aria_surface"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp"
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp">
+
+        <LinearLayout android:id="@+id/navHome"
+            android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:orientation="vertical" android:gravity="center">
+            <ImageView android:id="@+id/navHomeIcon"
+                android:layout_width="22dp" android:layout_height="22dp"
+                android:src="@drawable/ic_home" android:tint="@color/aria_muted"/>
+            <TextView android:id="@+id/navHomeLabel"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="Home" android:textSize="11sp"
+                android:textColor="@color/aria_muted"
+                android:layout_marginTop="3dp"/>
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/navChats"
+            android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:orientation="vertical" android:gravity="center">
+            <ImageView android:id="@+id/navChatsIcon"
+                android:layout_width="22dp" android:layout_height="22dp"
+                android:src="@drawable/ic_chat" android:tint="@color/aria_muted"/>
+            <TextView android:id="@+id/navChatsLabel"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="Chats" android:textSize="11sp"
+                android:textColor="@color/aria_muted"
+                android:layout_marginTop="3dp"/>
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/navSettings"
+            android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:orientation="vertical" android:gravity="center">
+            <ImageView android:id="@+id/navSettingsIcon"
+                android:layout_width="22dp" android:layout_height="22dp"
+                android:src="@drawable/ic_settings" android:tint="@color/aria_muted"/>
+            <TextView android:id="@+id/navSettingsLabel"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="Settings" android:textSize="11sp"
+                android:textColor="@color/aria_muted"
+                android:layout_marginTop="3dp"/>
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/navLogs"
+            android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:orientation="vertical" android:gravity="center">
+            <ImageView android:id="@+id/navLogsIcon"
+                android:layout_width="22dp" android:layout_height="22dp"
+                android:src="@drawable/ic_activity" android:tint="@color/aria_muted"/>
+            <TextView android:id="@+id/navLogsLabel"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="Logs" android:textSize="11sp"
+                android:textColor="@color/aria_muted"
+                android:layout_marginTop="3dp"/>
+        </LinearLayout>
+
+    </LinearLayout>
+</LinearLayout>

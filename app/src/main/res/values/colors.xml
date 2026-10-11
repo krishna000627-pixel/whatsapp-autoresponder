@@ -1,0 +1,8 @@
+<resources>
+    <color name="aria_bg">#08110E</color>
+    <color name="aria_surface">#0E1C17</color>
+    <color name="aria_ink">#E8F5EE</color>
+    <color name="aria_muted">#88A498</color>
+    <color name="aria_accent">#20E889</color>
+    <color name="aria_border">#1E3A30</color>
+</resources>
