@@ -56,6 +56,80 @@ class AriaStore(context: Context) {
     fun isStarred(sender: String): Boolean = prefs.getBoolean("star_$sender", false)
     fun toggleStar(sender: String) = prefs.edit().putBoolean("star_$sender", !isStarred(sender)).apply()
 
+    // ── Demo data: fake chats/logs/tasks to preview the UI before real messages arrive ──
+    fun demoLoaded(): Boolean = prefs.getBoolean("demo_on", false)
+
+    fun loadDemo() {
+        if (demoLoaded()) clearDemo()
+        val now = System.currentTimeMillis()
+        fun at(minAgo: Long) = now - minAgo * 60_000L
+        fun chat(minAgo: Long, sender: String, role: String, text: String): String =
+            "${UUID.randomUUID()}::${at(minAgo)}|${escape(sender)}|$role|${escape(if (role == "assistant") marker + text else text)}"
+
+        val chats = listOf(
+            chat(40, "Shraddha", "user", "Hey! Are you coming to the library today?"),
+            chat(38, "Shraddha", "assistant", "Hey! I'm tied up right now, I'll get back to you soon."),
+            chat(7,  "Shraddha", "user", "Where are you?"),
+            chat(5,  "Shraddha", "assistant", "Take care! I'll check and let you know."),
+            chat(14, "Class Group", "user", "Does anyone have today's notes? Are notes ready?"),
+            chat(12, "Class Group", "assistant", "Noted. I'll share the notes soon."),
+            chat(62, "Ma", "user", "Reached school? Eat your lunch on time."),
+            chat(60, "Ma", "assistant", "Reached school. Don't worry \uD83D\uDC99"),
+            chat(185, "Physics Mentor", "user", "Revise Chapter 5 before tomorrow's test."),
+            chat(180, "Physics Mentor", "assistant", "Sure, I'll revise and update you."),
+            chat(245, "Unknown", "user", "Hello? Are you free right now?"),
+            chat(244, "Unknown", "assistant", "Auto-reply: I'm currently busy, I'll reply later."),
+            chat(310, "Bestie", "user", "Bro that video was insane \uD83D\uDE02"),
+            chat(305, "Bestie", "user", "Hahaha true \uD83D\uDE02")
+        )
+        fun ev(minAgo: Long, tag: String, msg: String) = "${at(minAgo)}|$tag|$msg"
+        val events = listOf(
+            ev(40, "INFO", "Captured WhatsApp notification from Shraddha"),
+            ev(38, "OK",   "Reply delivered through RemoteInput to Shraddha"),
+            ev(14, "INFO", "Captured WhatsApp notification from Class Group"),
+            ev(12, "OK",   "Reply delivered through RemoteInput to Class Group"),
+            ev(9,  "INFO", "Skipped auto-reply \u2014 group replies are off (Study Group)"),
+            ev(7,  "INFO", "Captured WhatsApp notification from Shraddha"),
+            ev(6,  "FAIL", "AI generation failed: HTTP 429"),
+            ev(5,  "OK",   "Reply delivered through RemoteInput to Shraddha"),
+            ev(5,  "INFO", "Follow-up task created: check and let Shraddha know"),
+            ev(62, "INFO", "Captured WhatsApp notification from Ma"),
+            ev(60, "OK",   "Reply delivered through RemoteInput to Ma"),
+            ev(185, "INFO", "Captured WhatsApp notification from Physics Mentor"),
+            ev(180, "OK",   "Reply delivered through RemoteInput to Physics Mentor")
+        )
+        fun task(minAgo: Long, sender: String, text: String) =
+            "${UUID.randomUUID()}|${at(minAgo)}|${escape(sender)}|${escape(text)}|false"
+        val tasks = listOf(
+            task(5, "Shraddha", "Check and let Shraddha know"),
+            task(12, "Class Group", "Share today's class notes"),
+            task(180, "Physics Mentor", "Revise Chapter 5 and update")
+        )
+
+        prefs.edit()
+            .putStringSet("chat_history", prefs.getStringSet("chat_history", emptySet()).orEmpty() + chats)
+            .putStringSet("events", prefs.getStringSet("events", emptySet()).orEmpty() + events)
+            .putStringSet("followups", prefs.getStringSet("followups", emptySet()).orEmpty() + tasks)
+            .putStringSet("demo_chat", chats.toSet())
+            .putStringSet("demo_events", events.toSet())
+            .putStringSet("demo_follow", tasks.toSet())
+            .putBoolean("star_Bestie", true)
+            .putBoolean("demo_on", true)
+            .apply()
+    }
+
+    fun clearDemo() {
+        fun strip(key: String, trackKey: String) {
+            val demo = prefs.getStringSet(trackKey, emptySet()).orEmpty()
+            val keep = prefs.getStringSet(key, emptySet()).orEmpty().filter { it !in demo }.toSet()
+            prefs.edit().putStringSet(key, keep).remove(trackKey).apply()
+        }
+        strip("chat_history", "demo_chat")
+        strip("events", "demo_events")
+        strip("followups", "demo_follow")
+        prefs.edit().remove("star_Bestie").putBoolean("demo_on", false).apply()
+    }
+
     // ── Conversation timing / intro behaviour ────────────────────────────────
     var introMessage: String
         get() = prefs.getString("intro_message", DEFAULT_INTRO) ?: DEFAULT_INTRO

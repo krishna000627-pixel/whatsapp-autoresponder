@@ -160,7 +160,7 @@ class AriaNotificationListener : NotificationListenerService() {
                     store.lastReply = reply
                     store.addConversationMessage(conversationKey, "assistant", reply)
                     store.lastError = ""
-                    store.logEvent("Reply delivered through RemoteInput", true)
+                    store.logEvent("Reply delivered through RemoteInput to $conversationKey", true)
 
                     // ── Follow-up tracking ─────────────────────────────────────
                     if (commitment != null) {

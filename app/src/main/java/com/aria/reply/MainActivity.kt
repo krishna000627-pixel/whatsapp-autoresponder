@@ -387,6 +387,10 @@ class MainActivity : Activity() {
             }
         })
 
+        if (store.demoLoaded())
+            l.addView(infoCard("Demo data is on", "Chats, logs and tasks shown are fake. Tap to remove them.", surfaceTeal, R.drawable.ic_palette) {
+                store.clearDemo(); toast("Demo data removed"); render()
+            })
         if (store.lastError.isNotBlank())
             l.addView(infoCard("Last error", store.lastError.take(200), surfaceRed, R.drawable.ic_warning) { navigate(6) })
         val allFollowUps = store.pendingFollowUps()
@@ -441,8 +445,9 @@ class MainActivity : Activity() {
             if (rows.isEmpty()) {
                 listBox.addView(infoCard(
                     if (all.isEmpty()) "No conversations yet" else "Nothing here",
-                    if (all.isEmpty()) "Receive a WhatsApp message or run a System Test from Settings." else "No chats match this filter.",
-                    surface, R.drawable.ic_chat))
+                    if (all.isEmpty()) "Receive a WhatsApp message, run a System Test, or tap here to load demo chats." else "No chats match this filter.",
+                    surface, R.drawable.ic_chat,
+                    if (all.isEmpty()) ({ store.loadDemo(); toast("Demo chats loaded"); render() }) else null))
             } else rows.forEach { name ->
                 val h = store.history(name)
                 val last = h.lastOrNull()
@@ -889,6 +894,10 @@ class MainActivity : Activity() {
         l.addView(actionRow("API Lab", R.drawable.ic_api, surfaceTeal) { navigate(2) })
         l.addView(actionRow("Follow-up Tasks", R.drawable.ic_bell, surfaceGold) { navigate(7) })
         l.addView(actionRow("About", R.drawable.ic_info, surface2) { navigate(4) })
+        l.addView(actionRow(if (store.demoLoaded()) "Remove demo data" else "Load demo data (preview UI)", R.drawable.ic_palette, surfaceTeal) {
+            if (store.demoLoaded()) { store.clearDemo(); toast("Demo data removed") } else { store.loadDemo(); toast("Demo data loaded") }
+            render()
+        })
 
         show(l)
     }
