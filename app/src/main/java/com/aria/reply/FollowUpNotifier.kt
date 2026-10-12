@@ -37,7 +37,7 @@ object FollowUpNotifier {
 
         val pendingIntent = PendingIntent.getActivity(
             context, 0,
-            Intent(context, MainActivity::class.java).apply { putExtra("openScreen", 7) },
+            Intent(context, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val summary = pending.joinToString("; ") { "${it.sender}: ${it.commitment}" }.take(200)

@@ -30,7 +30,7 @@ class MainActivity : Activity() {
     private lateinit var page: FrameLayout
     private lateinit var store: AriaStore
 
-    // screen ids: tabs 0=Home 1=Chats 3=Settings 9=Logs   sub: 2=API Lab 4=About 5=ChatDetail 6=System Test 7=FollowUps
+    // screen ids: tabs 0=Home 1=Chats 3=Settings 9=Logs   sub: 2=API Lab 4=About 5=ChatDetail 6=System Test (Follow-ups is its own FollowUpsActivity)
     private var screen = 0
     private var selectedChat = ""
     private var chatFilter = "All"
@@ -72,7 +72,7 @@ class MainActivity : Activity() {
         setContentView(R.layout.activity_main)
         page = findViewById(R.id.page)
         val openScreen = intent?.getIntExtra("openScreen", -1) ?: -1
-        if (openScreen >= 0) screen = openScreen
+        if (openScreen >= 0 && openScreen != 7) screen = openScreen
         bindNav()
         render()
         scheduleWatchdog()
@@ -375,28 +375,6 @@ class MainActivity : Activity() {
             }
         }
 
-    /** One follow-up as a row: tick to complete, text, who and when it was made. */
-    private fun taskRow(task: AriaStore.FollowUpTask, showSender: Boolean): LinearLayout =
-        LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(10), dp(2), dp(10))
-            addView(tv(if (task.done) "✓" else "○", 20f, if (task.done) sage else gold).apply {
-                typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
-                if (!task.done) setOnClickListener {
-                    store.markFollowUpDone(task.id); FollowUpNotifier.refresh(this@MainActivity); toast("Done ✓"); render()
-                }
-            }, LinearLayout.LayoutParams(dp(42), dp(42)).apply { setMargins(0, 0, dp(6), 0) })
-            val col = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
-            col.addView(tv(task.commitment, 14f, if (task.done) muted else ink))
-            val who = if (showSender) (if (isTestSender(task.sender)) "Test · " else "${store.resolvedName(task.sender)} · ") else ""
-            col.addView(tv("${who}Made ${formatTime(task.createdAt)}", 11f, muted).apply { setPadding(0, dp(3), 0, 0) })
-            addView(col, LinearLayout.LayoutParams(0, -2, 1f))
-            if (showSender) {
-                addView(tv("›", 18f, muted))
-                setOnClickListener { selectedChat = task.sender; navigate(5) }
-            }
-        }
-
     // ── Section label ─────────────────────────────────────────────────────────
     private fun sec(label: String) = tv(label, 14f, sage).apply {
         typeface = Typeface.DEFAULT_BOLD
@@ -471,7 +449,6 @@ class MainActivity : Activity() {
         4 -> systemPage()
         5 -> chatDetail()
         6 -> diagnostics()
-        7 -> followUps()
         8 -> advancedSettings()
         9 -> logsPage()
         else -> home()
@@ -568,7 +545,9 @@ class MainActivity : Activity() {
         val allFollowUps = store.pendingFollowUps().sortedByDescending { it.createdAt }
         l.addView(infoCard("Follow-ups",
             if (allFollowUps.isEmpty()) "Nothing pending" else "${allFollowUps.size} pending · latest: ${allFollowUps.first().commitment}",
-            if (allFollowUps.isEmpty()) surface else surfaceGold, R.drawable.ic_bell) { navigate(7) })
+            if (allFollowUps.isEmpty()) surface else surfaceGold, R.drawable.ic_bell) {
+                startActivity(Intent(this, FollowUpsActivity::class.java))
+            })
 
         val frame = FrameLayout(this).apply {
             addView(ImageView(this@MainActivity).apply {
@@ -622,7 +601,6 @@ class MainActivity : Activity() {
             }
             listBox.removeAllViews()
             val q = chatQuery.trim().lowercase()
-            val tasks = store.pendingFollowUps()
             val all = store.conversations()
             val rows = all.filter { name ->
                 val replied = store.history(name).any { it.role == "assistant" }
@@ -652,7 +630,6 @@ class MainActivity : Activity() {
                     val last = h.lastOrNull()
                     val display = store.resolvedName(name)
                     val starred = store.isStarred(name)
-                    val nTasks = tasks.count { it.sender == name }
                     val row = LinearLayout(this).apply {
                         gravity = Gravity.CENTER_VERTICAL
                         setPadding(0, dp(12), 0, dp(12))
@@ -678,7 +655,6 @@ class MainActivity : Activity() {
                     if (starred) side.addView(icon(R.drawable.ic_star, sage, 20), LinearLayout.LayoutParams(dp(20), dp(20)).apply { setMargins(0, dp(8), 0, 0) })
                     else if (last != null && last.role == "assistant")
                         side.addView(ImageView(this).apply { setImageResource(R.drawable.ic_whatsapp) }, LinearLayout.LayoutParams(dp(24), dp(24)).apply { setMargins(0, dp(8), 0, 0) })
-                    if (nTasks > 0) side.addView(tv("$nTasks task", 10f, gold).apply { setPadding(0, dp(4), 0, 0) })
                     row.addView(side)
                     listBox.addView(row)
                 }
@@ -760,13 +736,6 @@ class MainActivity : Activity() {
                     setMargins(if (mine) dp(48) else 0, dp(3), if (mine) 0 else dp(48), dp(3))
                 })
             }
-        }
-
-        // ── Follow-ups for this chat, newest first, at the bottom ─────────────
-        val tasks = store.pendingFollowUps().filter { it.sender == selectedChat }.sortedByDescending { it.createdAt }
-        if (tasks.isNotEmpty()) {
-            l.addView(sec("Follow-ups"))
-            l.addView(group(*tasks.map { taskRow(it, false) }.toTypedArray()))
         }
 
         // open at the latest message
@@ -1235,39 +1204,6 @@ class MainActivity : Activity() {
             if (err.isBlank()) "None" else err,
             if (err.isBlank()) surface else surfaceRed, R.drawable.ic_warning))
 
-        show(l)
-    }
-
-    // ══════════════════════════════════════════════════════════════════════════
-    // SCREEN 7 — FOLLOW-UPS (sub-page)
-    // ══════════════════════════════════════════════════════════════════════════
-    private val testSenderNames = setOf("testuser", "aria test contact")
-    private fun isTestSender(name: String) = name.trim().lowercase() in testSenderNames
-
-    private fun followUps() {
-        val l = shell("Follow-ups", "What Aria promised to do. Newest first.", back = { goBack() })
-        val all = store.followUps()
-        val pending = all.filter { !it.done }.sortedByDescending { it.createdAt }
-        val done = all.filter { it.done }.sortedByDescending { it.createdAt }
-
-        if (all.isEmpty()) {
-            l.addView(infoCard("None yet", "Aria hasn't made any commitments yet.", surface, R.drawable.ic_bell))
-        } else {
-            if (pending.isEmpty()) {
-                l.addView(infoCard("All caught up", "No pending follow-ups.", surfaceGreen, R.drawable.ic_bell))
-            } else {
-                l.addView(sec("Pending (${pending.size})"))
-                l.addView(group(*pending.map { taskRow(it, true) }.toTypedArray()))
-                l.addView(tv("Tap ○ to mark done. Tap a row to open that chat.", 11f, muted).apply { setPadding(dp(2), dp(6), 0, 0) })
-            }
-            if (done.isNotEmpty()) {
-                l.addView(sec("Done (${done.size})"))
-                l.addView(group(*done.take(10).map { taskRow(it, true) }.toTypedArray()))
-                l.addView(actionRow("Clear completed", R.drawable.ic_trash, surface2) {
-                    store.clearDoneFollowUps(); FollowUpNotifier.refresh(this); toast("Cleared"); render()
-                })
-            }
-        }
         show(l)
     }
 
