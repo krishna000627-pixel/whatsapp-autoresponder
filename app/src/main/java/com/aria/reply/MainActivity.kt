@@ -590,9 +590,13 @@ class MainActivity : Activity() {
 
         fun fill() {
             chips.removeAllViews()
+            val everyChat = store.conversations()
+            val handledN = everyChat.count { c -> store.history(c).any { it.role == "assistant" } }
+            val counts = mapOf("All" to everyChat.size, "Handled" to handledN,
+                "Ignored" to everyChat.size - handledN, "Starred" to everyChat.count { store.isStarred(it) })
             listOf("All", "Handled", "Ignored", "Starred").forEach { f ->
                 val on = f == chatFilter
-                chips.addView(tv(f, 12f, if (on) bg else ink).apply {
+                chips.addView(tv("$f ${counts[f] ?: 0}", 12f, if (on) bg else ink).apply {
                     typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
                     setPadding(dp(16), dp(7), dp(16), dp(7))
                     background = shape(if (on) sage else surface, 18, if (on) sage else border)
@@ -638,7 +642,15 @@ class MainActivity : Activity() {
                     }
                     row.addView(avatar(display), LinearLayout.LayoutParams(dp(46), dp(46)).apply { setMargins(0, 0, dp(12), 0) })
                     val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                    col.addView(tv(display, 15f, ink).apply {
+                    val nameText = android.text.SpannableStringBuilder(display).apply {
+                        if (starred) {
+                            val st = length
+                            append("  ★")
+                            setSpan(android.text.style.ForegroundColorSpan(sage), st, length, 0)
+                        }
+                    }
+                    col.addView(tv("", 15f, ink).apply {
+                        text = nameText
                         typeface = Typeface.DEFAULT_BOLD; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
                     })
                     val preview = if (last == null) "" else if (last.role == "assistant") cleanReply(last.text) else last.text
@@ -649,18 +661,20 @@ class MainActivity : Activity() {
                         col.addView(autoTag(9f).apply { setPadding(dp(8), dp(3), dp(8), dp(3)) },
                             LinearLayout.LayoutParams(-2, -2).apply { setMargins(0, dp(6), 0, 0) })
                     }
-                    row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
-                    val side = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
-                    if (last != null) side.addView(tv(ago(last.timestamp), 11f, muted))
-                    if (starred) side.addView(icon(R.drawable.ic_star, sage, 20), LinearLayout.LayoutParams(dp(20), dp(20)).apply { setMargins(0, dp(8), 0, 0) })
-                    else if (last != null && last.role == "assistant")
-                        side.addView(ImageView(this).apply { setImageResource(R.drawable.ic_whatsapp) }, LinearLayout.LayoutParams(dp(24), dp(24)).apply { setMargins(0, dp(8), 0, 0) })
-                    row.addView(side)
+                    row.addView(col, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(0, 0, dp(10), 0) })
+                    val side = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL; gravity = Gravity.END; minimumWidth = dp(40)
+                    }
+                    if (last != null) side.addView(tv(agoShort(last.timestamp), 12f, muted).apply { isSingleLine = true })
+                    if (last != null && last.role == "assistant")
+                        side.addView(ImageView(this).apply { setImageResource(R.drawable.ic_whatsapp) }, LinearLayout.LayoutParams(dp(24), dp(24)).apply { setMargins(0, dp(10), 0, 0) })
+                    row.addView(side, LinearLayout.LayoutParams(-2, -2))
                     listBox.addView(row)
                 }
             }
         }
         fill()
+        l.addView(tv("Long-press a chat to star it.", 11f, muted).apply { gravity = Gravity.CENTER; setPadding(0, dp(12), 0, 0) })
         search.addTextChangedListener(object : android.text.TextWatcher {
             override fun afterTextChanged(s: android.text.Editable?) { chatQuery = s?.toString().orEmpty(); fill() }
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -721,21 +735,24 @@ class MainActivity : Activity() {
                 val mine = m.role == "assistant"
                 val bubble = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(dp(12), dp(9), dp(12), dp(8))
-                    background = shape(if (mine) surfaceGreen else surface2, 14, if (mine) Color.rgb(26, 92, 66) else border)
+                    setPadding(dp(13), dp(10), dp(13), dp(8))
+                    background = shape(if (mine) surfaceGreen else surface2, 16, if (mine) Color.rgb(26, 92, 66) else border)
                 }
-                bubble.addView(tv(if (mine) cleanReply(m.text) else m.text, 14f, ink))
-                val foot = LinearLayout(this).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL; setPadding(0, dp(4), 0, 0) }
-                foot.addView(tv(clock.format(Date(m.timestamp)), 10f, muted))
+                // wrap-content width on the text (a match-parent child inside a wrap-content bubble got clipped)
+                bubble.addView(tv(if (mine) cleanReply(m.text) else m.text, 14.5f, ink).apply { setLineSpacing(0f, 1.12f) },
+                    LinearLayout.LayoutParams(-2, -2))
+                val foot = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                if (mine) foot.addView(tv("✦ Automated Response", 10f, sage).apply { typeface = Typeface.DEFAULT_BOLD })
+                foot.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+                foot.addView(tv(clock.format(Date(m.timestamp)), 10f, muted).apply { setPadding(dp(14), 0, 0, 0) })
                 if (mine) foot.addView(tv("  ✓✓", 10f, teal))
-                bubble.addView(foot)
-                if (mine) bubble.addView(autoTag(9f).apply { setPadding(dp(8), dp(3), dp(8), dp(3)) },
-                    LinearLayout.LayoutParams(-2, -2).apply { setMargins(0, dp(6), 0, 0) })
+                bubble.addView(foot, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(6), 0, 0) })
                 l.addView(bubble, LinearLayout.LayoutParams(-2, -2).apply {
                     gravity = if (mine) Gravity.END else Gravity.START
-                    setMargins(if (mine) dp(48) else 0, dp(3), if (mine) 0 else dp(48), dp(3))
+                    setMargins(if (mine) dp(44) else 0, dp(4), if (mine) 0 else dp(44), dp(4))
                 })
             }
+            l.addView(tv("Aria replies to this chat automatically.", 11f, muted).apply { gravity = Gravity.CENTER; setPadding(0, dp(18), 0, 0) })
         }
 
         // open at the latest message
@@ -1302,6 +1319,17 @@ class MainActivity : Activity() {
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
+    /** Short form for tight spaces: now, 5m, 3h, 2d. */
+    private fun agoShort(ts: Long): String {
+        val m = ((System.currentTimeMillis() - ts) / 60000L).coerceAtLeast(0L)
+        return when {
+            m < 1L -> "now"
+            m < 60L -> "${m}m"
+            m < 1440L -> "${m / 60L}h"
+            else -> "${m / 1440L}d"
+        }
+    }
+
     private fun ago(ts: Long): String {
         val m = ((System.currentTimeMillis() - ts) / 60000L).coerceAtLeast(0L)
         return when {
