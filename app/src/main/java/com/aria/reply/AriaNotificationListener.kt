@@ -86,7 +86,7 @@ class AriaNotificationListener : NotificationListenerService() {
 
         store.lastCapture = "$displaySender: $text"
         store.addConversationMessage(displaySender, "user", text)
-        store.logEvent("Captured ${if (synthetic) "synthetic" else "WhatsApp"} notification from $displaySender", null)
+        store.logEvent("Captured ${if (synthetic) "synthetic" else "WhatsApp"} notification from $displaySender \u2014 ${text.take(80).replace('\n', ' ')}", null)
 
         if (groupBlocked) {
             store.logEvent("Skipped auto-reply — group replies are off ($displaySender)", null); return
@@ -161,6 +161,7 @@ class AriaNotificationListener : NotificationListenerService() {
                     store.addConversationMessage(conversationKey, "assistant", reply)
                     store.lastError = ""
                     store.logEvent("Reply delivered through RemoteInput to $conversationKey", true)
+                    store.recordResponse(System.currentTimeMillis() - now)
 
                     // ── Follow-up tracking ─────────────────────────────────────
                     if (commitment != null) {

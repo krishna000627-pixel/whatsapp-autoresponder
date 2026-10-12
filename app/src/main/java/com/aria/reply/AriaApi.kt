@@ -21,7 +21,7 @@ object AriaApi {
         val key = store.apiKey()
         if (endpoint.isBlank() || key.isBlank()) return Result(false, 0, "", "", "Groq endpoint/API key is missing")
         val body = JSONObject().put("model", store.model).put("temperature", 0.7).put("messages", JSONArray()
-            .put(JSONObject().put("role", "system").put("content", store.systemPrompt))
+            .put(JSONObject().put("role", "system").put("content", store.effectivePrompt()))
             .put(JSONObject().put("role", "user").put("content", buildPrompt(store, sender, message, context)))).toString()
         val request = Request.Builder().url(endpoint).post(body.toRequestBody("application/json".toMediaType())).header("Authorization", "Bearer $key").header("Accept", "application/json").build()
         return execute(request) { raw -> runCatching { JSONObject(raw).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty() }.getOrDefault("") }
@@ -32,7 +32,7 @@ object AriaApi {
         val model = store.geminiModel.trim().ifBlank { "gemini-2.5-flash" }
         if (key.isBlank()) return Result(false, 0, "", "", "Gemini API key is missing")
         val endpoint = AriaStore.DEFAULT_GEMINI_ENDPOINT + model + ":generateContent"
-        val prompt = "${store.systemPrompt}\n\n${buildPrompt(store, sender, message, context)}"
+        val prompt = "${store.effectivePrompt()}\n\n${buildPrompt(store, sender, message, context)}"
         val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", prompt))))).toString()
         val request = Request.Builder().url(endpoint).post(body.toRequestBody("application/json".toMediaType())).header("x-goog-api-key", key).header("Accept", "application/json").build()
         return execute(request) { raw -> runCatching { JSONObject(raw).optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")?.optJSONObject(0)?.optString("text").orEmpty() }.getOrDefault("") }

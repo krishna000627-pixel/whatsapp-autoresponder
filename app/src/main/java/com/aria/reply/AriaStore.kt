@@ -17,8 +17,51 @@ class AriaStore(context: Context) {
     private val geminiAlias = "aria_gemini_api_key"
 
     // ── Core toggles ──────────────────────────────────────────────────────────
+    init {
+        if (!prefs.contains("track_start")) prefs.edit().putLong("track_start", System.currentTimeMillis()).apply()
+    }
+
     var autoReply: Boolean
-        get() = prefs.getBoolean("auto", false); set(v) = prefs.edit().putBoolean("auto", v).apply()
+        get() = prefs.getBoolean("auto", false)
+        set(v) {
+            val was = prefs.getBoolean("auto", false)
+            val now = System.currentTimeMillis()
+            val e = prefs.edit()
+            if (v && !was) e.putLong("auto_since", now)
+            if (!v && was) {
+                val since = prefs.getLong("auto_since", prefs.getLong("track_start", now))
+                e.putLong("auto_total", prefs.getLong("auto_total", 0L) + (now - since)).remove("auto_since")
+            }
+            e.putBoolean("auto", v).apply()
+        }
+
+    /** Share of the time since first launch that auto-reply was switched on. */
+    fun uptimePercent(): Int {
+        val now = System.currentTimeMillis()
+        val start = prefs.getLong("track_start", now)
+        var on = prefs.getLong("auto_total", 0L)
+        if (prefs.getBoolean("auto", false)) on += now - prefs.getLong("auto_since", start)
+        val span = (now - start).coerceAtLeast(1L)
+        return ((on * 100L) / span).toInt().coerceIn(0, 100)
+    }
+
+    fun recordResponse(ms: Long) {
+        prefs.edit().putInt("resp_n", prefs.getInt("resp_n", 0) + 1)
+            .putLong("resp_ms", prefs.getLong("resp_ms", 0L) + ms.coerceAtLeast(0L)).apply()
+    }
+    fun avgResponseSeconds(): Double? {
+        val n = prefs.getInt("resp_n", 0)
+        return if (n == 0) null else prefs.getLong("resp_ms", 0L) / n / 1000.0
+    }
+
+    // ── Reply style (appended to the system prompt only once the user picks one) ──
+    var replyStyle: String
+        get() = prefs.getString("reply_style", REPLY_STYLES.keys.first()) ?: REPLY_STYLES.keys.first()
+        set(v) = prefs.edit().putString("reply_style", v).apply()
+    fun effectivePrompt(): String {
+        val instr = if (prefs.contains("reply_style")) REPLY_STYLES[replyStyle] else null
+        return if (instr == null) systemPrompt else "$systemPrompt\n\nReply style: $instr"
+    }
     var suppressWaNotifications: Boolean
         get() = prefs.getBoolean("suppress_wa", false); set(v) = prefs.edit().putBoolean("suppress_wa", v).apply()
     var replyToGroups: Boolean
@@ -84,18 +127,18 @@ class AriaStore(context: Context) {
         )
         fun ev(minAgo: Long, tag: String, msg: String) = "${at(minAgo)}|$tag|$msg"
         val events = listOf(
-            ev(40, "INFO", "Captured WhatsApp notification from Shraddha"),
+            ev(40, "INFO", "Captured WhatsApp notification from Shraddha \u2014 Hey! Are you coming to the library today?"),
             ev(38, "OK",   "Reply delivered through RemoteInput to Shraddha"),
-            ev(14, "INFO", "Captured WhatsApp notification from Class Group"),
+            ev(14, "INFO", "Captured WhatsApp notification from Class Group \u2014 Does anyone have today's notes?"),
             ev(12, "OK",   "Reply delivered through RemoteInput to Class Group"),
             ev(9,  "INFO", "Skipped auto-reply \u2014 group replies are off (Study Group)"),
-            ev(7,  "INFO", "Captured WhatsApp notification from Shraddha"),
+            ev(7,  "INFO", "Captured WhatsApp notification from Shraddha \u2014 Where are you?"),
             ev(6,  "FAIL", "AI generation failed: HTTP 429"),
             ev(5,  "OK",   "Reply delivered through RemoteInput to Shraddha"),
             ev(5,  "INFO", "Follow-up task created: check and let Shraddha know"),
-            ev(62, "INFO", "Captured WhatsApp notification from Ma"),
+            ev(62, "INFO", "Captured WhatsApp notification from Ma \u2014 Reached school? Eat your lunch on time."),
             ev(60, "OK",   "Reply delivered through RemoteInput to Ma"),
-            ev(185, "INFO", "Captured WhatsApp notification from Physics Mentor"),
+            ev(185, "INFO", "Captured WhatsApp notification from Physics Mentor \u2014 Revise Chapter 5 before tomorrow's test."),
             ev(180, "OK",   "Reply delivered through RemoteInput to Physics Mentor")
         )
         fun task(minAgo: Long, sender: String, text: String) =
@@ -399,6 +442,12 @@ class AriaStore(context: Context) {
     }
 
     companion object {
+        val REPLY_STYLES = linkedMapOf(
+            "Natural & Brief" to "Write like a real person texting: natural, warm and brief (one or two short sentences).",
+            "Casual & Friendly" to "Be relaxed and friendly, like talking to a close friend. Keep it short.",
+            "Formal & Polite" to "Be polite and professional. Complete sentences, no slang, still concise.",
+            "Detailed & Helpful" to "Give a fuller, helpful answer when the message needs it, but stay clear and readable."
+        )
         const val DEFAULT_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
         const val DEFAULT_GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/"
         const val DEFAULT_INTRO = "Hi, I'm Aria — Krishna's AI agent, replying on his behalf."
