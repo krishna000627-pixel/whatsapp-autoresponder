@@ -37,6 +37,7 @@ class MainActivity : Activity() {
     private var chatQuery = ""
     private var logFilter = "All"
     private var testStartedAt = 0L
+    private var lastDetailChat = ""
     private var lastApiResult: String = ""   // live result shown in Lab
     private var lastApiFollowUpPreview: String = ""
     private var lastApiError:  String = ""
@@ -56,7 +57,7 @@ class MainActivity : Activity() {
     private val terracotta  = Color.rgb(236, 112, 100)
     private val gold        = Color.rgb(226, 180, 90)
     private val ink         = Color.rgb(232, 245, 238)
-    private val border      = Color.rgb(30,  58,  48)
+    private val border      = Color.rgb(27,  52,  43)
 
     // nav-tab screen indices that correspond to bottom tabs
     private val tabScreens = listOf(0, 1, 3, 9)
@@ -152,6 +153,11 @@ class MainActivity : Activity() {
         else super.onBackPressed()
     }
 
+    /** In-app back arrow: return to wherever the person came from. */
+    private fun goBack() {
+        if (backStack.isNotEmpty()) { screen = backStack.removeLast(); render() } else navigate(0)
+    }
+
     /** Tint the active tab mint, others muted. Sub-pages keep the tab they belong to lit. */
     private fun refreshNav() {
         val activeTab = when (screen) {
@@ -239,41 +245,67 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(-1, -2))
         }
 
-    /** Dark rounded dialog. `build` fills the body; call the passed lambda to dismiss. */
+    /** Bottom sheet. `build` fills the body; call the passed lambda to dismiss. A null button label hides it. */
     private fun sheet(title: String, build: LinearLayout.(() -> Unit) -> Unit,
                       positive: String? = "Save", onPositive: () -> Unit = {},
-                      neutral: String? = null, onNeutral: () -> Unit = {}, negative: String = "Cancel") {
+                      neutral: String? = null, onNeutral: () -> Unit = {}, negative: String? = "Cancel") {
+        val dlg = android.app.Dialog(this)
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        val r = dp(24).toFloat()
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(18), dp(20), dp(8))
-            background = shape(surface, 18)
+            setPadding(dp(20), dp(10), dp(20), dp(18))
+            background = GradientDrawable().apply {
+                setColor(surface); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f); setStroke(dp(1), border)
+            }
         }
-        box.addView(tv(title, 17f, ink).apply { typeface = Typeface.DEFAULT_BOLD; setPadding(0, 0, 0, dp(10)) })
-        lateinit var dlg: android.app.AlertDialog
-        build(box) { dlg.dismiss() }
-        val b = android.app.AlertDialog.Builder(this).setView(box)
-        if (positive != null) b.setPositiveButton(positive) { _, _ -> onPositive() }
-        if (neutral != null) b.setNeutralButton(neutral) { _, _ -> onNeutral() }
-        b.setNegativeButton(negative, null)
-        dlg = b.create()
-        dlg.window?.setBackgroundDrawable(shape(surface, 18))
+        box.addView(View(this).apply { background = shape(Color.rgb(48, 86, 72), 2, border, 0) },
+            LinearLayout.LayoutParams(dp(38), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL; setMargins(0, 0, 0, dp(14)) })
+        box.addView(tv(title, 18f, ink).apply { typeface = Typeface.DEFAULT_BOLD; setPadding(dp(2), 0, 0, dp(10)) })
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        build(body) { dlg.dismiss() }
+        box.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, -2))
+        if (positive != null || neutral != null || negative != null) {
+            val btns = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(14), 0, 0) }
+            if (neutral != null) btns.addView(tv(neutral, 14f, terracotta).apply {
+                typeface = Typeface.DEFAULT_BOLD; setPadding(dp(4), dp(10), dp(14), dp(10))
+                setOnClickListener { dlg.dismiss(); onNeutral() }
+            })
+            btns.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+            if (negative != null) btns.addView(tv(negative, 14f, muted).apply {
+                typeface = Typeface.DEFAULT_BOLD; setPadding(dp(14), dp(10), dp(14), dp(10))
+                setOnClickListener { dlg.dismiss() }
+            })
+            if (positive != null) btns.addView(tv(positive, 14f, bg).apply {
+                typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+                setPadding(dp(24), dp(10), dp(24), dp(10)); background = shape(sage, 18, sage)
+                setOnClickListener { dlg.dismiss(); onPositive() }
+            }, LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(6), 0, 0, 0) })
+            box.addView(btns)
+        }
+        dlg.setContentView(box)
+        dlg.window?.apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            setLayout(android.view.WindowManager.LayoutParams.MATCH_PARENT, android.view.WindowManager.LayoutParams.WRAP_CONTENT)
+            setGravity(Gravity.BOTTOM)
+            setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
         dlg.show()
-        dlg.getButton(android.content.DialogInterface.BUTTON_POSITIVE)?.setTextColor(sage)
-        dlg.getButton(android.content.DialogInterface.BUTTON_NEUTRAL)?.setTextColor(terracotta)
-        dlg.getButton(android.content.DialogInterface.BUTTON_NEGATIVE)?.setTextColor(muted)
     }
 
+    private fun infoSheet(title: String, text: String) =
+        sheet(title, { addView(tv(text, 14f, muted).apply { setLineSpacing(0f, 1.2f); setPadding(dp(2), 0, dp(2), 0) }) },
+            positive = null, negative = "Got it")
+
+    /** Menu: only the pages that are NOT already in the bottom bar. */
     private fun menuDialog() {
-        val items = listOf("Home" to 0, "Chats" to 1, "Settings" to 3, "Logs" to 9,
-            "System Test" to 6, "Follow-up Tasks" to 7, "API Lab" to 2, "About" to 4)
         sheet("Aria", { dismiss ->
-            items.forEach { (label, target) ->
-                addView(tv(label, 15f, ink).apply {
-                    setPadding(dp(4), dp(12), dp(4), dp(12))
-                    setOnClickListener { dismiss(); navigate(target) }
-                })
-            }
-        }, positive = null, negative = "Close")
+            addView(group(
+                settingRow(R.drawable.ic_activity, "System Test", "Check every layer", tap = { dismiss(); navigate(6) }),
+                settingRow(R.drawable.ic_api, "API Lab", "Test the AI directly", tap = { dismiss(); navigate(2) }),
+                settingRow(R.drawable.ic_info, "About", "Version and how Aria works", tap = { dismiss(); navigate(4) })
+            ))
+        }, positive = null, negative = null)
     }
 
     private fun autoTag(size: Float = 10f) = tv("✦ Automated Response", size, sage).apply {
@@ -292,36 +324,78 @@ class MainActivity : Activity() {
                            tap: (() -> Unit)? = null): LinearLayout =
         LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(11), dp(2), dp(11))
+            setPadding(dp(2), dp(12), dp(2), dp(12))
             addView(ImageView(this@MainActivity).apply {
-                setImageResource(iconRes); setColorFilter(sage); setPadding(dp(9), dp(9), dp(9), dp(9))
-                background = GradientDrawable().apply {
-                    this.shape = GradientDrawable.OVAL; setColor(surface2); setStroke(dp(1), border)
-                }
-            }, LinearLayout.LayoutParams(dp(36), dp(36)).apply { setMargins(0, 0, dp(12), 0) })
+                setImageResource(iconRes); setColorFilter(sage); setPadding(dp(8), dp(8), dp(8), dp(8))
+                background = GradientDrawable().apply { this.shape = GradientDrawable.OVAL; setColor(surface2) }
+            }, LinearLayout.LayoutParams(dp(34), dp(34)).apply { setMargins(0, 0, dp(12), 0) })
             val col = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
-            col.addView(tv(title, 14f, ink).apply { typeface = Typeface.DEFAULT_BOLD })
+            col.addView(tv(title, 14.5f, ink))
             if (sub != null) col.addView(tv(sub, 12f, muted).apply {
                 setPadding(0, dp(3), 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             })
             addView(col, LinearLayout.LayoutParams(0, -2, 1f))
-            if (value != null) addView(tv(value, 12f, valueColor).apply { setPadding(dp(8), 0, dp(8), 0) })
+            if (value != null) addView(tv(value, 12f, valueColor).apply { typeface = Typeface.DEFAULT_BOLD; setPadding(dp(8), 0, dp(8), 0) })
             if (trailing != null) addView(trailing)
             else if (chevron) addView(tv("›", 18f, muted))
             if (tap != null) setOnClickListener { tap() }
         }
 
-    /** Rounded card that stacks rows with thin dividers. */
+    /** Rounded card that stacks rows with thin, inset dividers. */
     private fun group(vararg rows: View): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = shape(surface, 16)
-        setPadding(dp(12), dp(4), dp(12), dp(4))
+        background = shape(surface, 18)
+        setPadding(dp(14), dp(2), dp(14), dp(2))
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(4), 0, dp(4)) }
         rows.forEachIndexed { i, r ->
-            if (i > 0) addView(View(this@MainActivity).apply { setBackgroundColor(border); alpha = .6f }, LinearLayout.LayoutParams(-1, 1))
+            if (i > 0) addView(View(this@MainActivity).apply { setBackgroundColor(border) },
+                LinearLayout.LayoutParams(-1, 1).apply { setMargins(dp(48), 0, 0, 0) })
             addView(r)
         }
     }
+
+    private fun primaryButton(text: String, tap: () -> Unit) = tv(text, 15f, bg).apply {
+        typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+        background = shape(sage, 14, sage)
+        layoutParams = LinearLayout.LayoutParams(-1, dp(50)).apply { setMargins(0, dp(14), 0, dp(4)) }
+        setOnClickListener { tap() }
+    }
+
+    private fun segmented(options: List<Pair<String, String>>, current: String, pick: (String) -> Unit): LinearLayout =
+        LinearLayout(this).apply {
+            background = shape(surface, 14); setPadding(dp(4), dp(4), dp(4), dp(4))
+            layoutParams = LinearLayout.LayoutParams(-1, dp(46)).apply { setMargins(0, dp(4), 0, dp(4)) }
+            options.forEach { (value, text) ->
+                val on = value.equals(current, true)
+                addView(tv(text, 12f, if (on) ink else muted).apply {
+                    typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+                    background = if (on) shape(surfaceGreen, 10, Color.rgb(26, 92, 66)) else null
+                    setOnClickListener { pick(value) }
+                }, LinearLayout.LayoutParams(0, -1, 1f))
+            }
+        }
+
+    /** One follow-up as a row: tick to complete, text, who and when it was made. */
+    private fun taskRow(task: AriaStore.FollowUpTask, showSender: Boolean): LinearLayout =
+        LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(10), dp(2), dp(10))
+            addView(tv(if (task.done) "✓" else "○", 20f, if (task.done) sage else gold).apply {
+                typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+                if (!task.done) setOnClickListener {
+                    store.markFollowUpDone(task.id); FollowUpNotifier.refresh(this@MainActivity); toast("Done ✓"); render()
+                }
+            }, LinearLayout.LayoutParams(dp(42), dp(42)).apply { setMargins(0, 0, dp(6), 0) })
+            val col = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+            col.addView(tv(task.commitment, 14f, if (task.done) muted else ink))
+            val who = if (showSender) (if (isTestSender(task.sender)) "Test · " else "${store.resolvedName(task.sender)} · ") else ""
+            col.addView(tv("${who}Made ${formatTime(task.createdAt)}", 11f, muted).apply { setPadding(0, dp(3), 0, 0) })
+            addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+            if (showSender) {
+                addView(tv("›", 18f, muted))
+                setOnClickListener { selectedChat = task.sender; navigate(5) }
+            }
+        }
 
     // ── Section label ─────────────────────────────────────────────────────────
     private fun sec(label: String) = tv(label, 14f, sage).apply {
@@ -407,7 +481,7 @@ class MainActivity : Activity() {
     // SCREEN 0 — HOME
     // ══════════════════════════════════════════════════════════════════════════
     private fun home() {
-        val l = shell("ARIA", wordmark = true, menu = true, right = R.drawable.ic_settings to { navigate(3) })
+        val l = shell("ARIA", wordmark = true, menu = true)
         l.setBackgroundColor(Color.TRANSPARENT)   // hero art shows through behind the header and greeting
         val ready = store.autoReply && store.hasApiKey() && hasNotifAccess()
         val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
@@ -450,18 +524,17 @@ class MainActivity : Activity() {
         val avgText = avg?.let { String.format(Locale.getDefault(), "%.1fs", it) } ?: "—"
         l.addView(card(surface, 16) {
             val row = LinearLayout(this@MainActivity).apply { gravity = Gravity.CENTER_VERTICAL }
-            fun statCol(value: String, label: String, tap: () -> Unit) = LinearLayout(this@MainActivity).apply {
+            fun statCol(value: String, label: String) = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
                 addView(tv(value, 22f, ink).apply { typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER })
                 addView(tv(label, 11f, muted).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0) })
-                setOnClickListener { tap() }
             }
             fun vline() = View(this@MainActivity).apply { setBackgroundColor(border) }
-            row.addView(statCol(handled.toString(), "Messages Handled") { navigate(1) }, LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(statCol(handled.toString(), "Messages Handled"), LinearLayout.LayoutParams(0, -2, 1f))
             row.addView(vline(), LinearLayout.LayoutParams(1, dp(38)))
-            row.addView(statCol("$uptime%", "Uptime") { navigate(9) }, LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(statCol("$uptime%", "Uptime"), LinearLayout.LayoutParams(0, -2, 1f))
             row.addView(vline(), LinearLayout.LayoutParams(1, dp(38)))
-            row.addView(statCol(avgText, "Avg. Response") { navigate(9) }, LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(statCol(avgText, "Avg. Response"), LinearLayout.LayoutParams(0, -2, 1f))
             addView(row)
         })
 
@@ -492,9 +565,10 @@ class MainActivity : Activity() {
             })
         if (store.lastError.isNotBlank())
             l.addView(infoCard("Last error", store.lastError.take(200), surfaceRed, R.drawable.ic_warning) { navigate(6) })
-        val allFollowUps = store.pendingFollowUps()
-        if (allFollowUps.isNotEmpty())
-            l.addView(infoCard("Follow-up tasks", "${allFollowUps.size} pending — tap to view", surfaceGold, R.drawable.ic_bell) { navigate(7) })
+        val allFollowUps = store.pendingFollowUps().sortedByDescending { it.createdAt }
+        l.addView(infoCard("Follow-ups",
+            if (allFollowUps.isEmpty()) "Nothing pending" else "${allFollowUps.size} pending · latest: ${allFollowUps.first().commitment}",
+            if (allFollowUps.isEmpty()) surface else surfaceGold, R.drawable.ic_bell) { navigate(7) })
 
         val frame = FrameLayout(this).apply {
             addView(ImageView(this@MainActivity).apply {
@@ -636,7 +710,7 @@ class MainActivity : Activity() {
             background = shape(surfaceGreen, 16, Color.rgb(26, 92, 66))
             setPadding(dp(6), dp(8), dp(6), dp(8))
         }
-        head.addView(barButton(R.drawable.ic_back) { navigate(1) }, LinearLayout.LayoutParams(dp(40), dp(40)))
+        head.addView(barButton(R.drawable.ic_back) { goBack() }, LinearLayout.LayoutParams(dp(40), dp(40)))
         head.addView(avatar(resolved, 38), LinearLayout.LayoutParams(dp(38), dp(38)).apply { setMargins(dp(2), 0, dp(10), 0) })
         val hcol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         hcol.addView(tv(resolved, 16f, ink).apply { typeface = Typeface.DEFAULT_BOLD; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
@@ -688,22 +762,18 @@ class MainActivity : Activity() {
             }
         }
 
-        // ── Per-sender follow-ups ─────────────────────────────────────────────
-        val tasks = store.pendingFollowUps().filter { it.sender == selectedChat }
+        // ── Follow-ups for this chat, newest first, at the bottom ─────────────
+        val tasks = store.pendingFollowUps().filter { it.sender == selectedChat }.sortedByDescending { it.createdAt }
         if (tasks.isNotEmpty()) {
-            l.addView(sec("Pending follow-ups"))
-            tasks.forEach { task ->
-                val c = card(surfaceGold) {
-                    val row = LinearLayout(this@MainActivity).apply { gravity = Gravity.CENTER_VERTICAL }
-                    row.addView(tv("□  ", 17f, gold))
-                    row.addView(tv(task.commitment, 13f, ink), LinearLayout.LayoutParams(0, -2, 1f))
-                    addView(row)
-                }
-                c.setOnClickListener { store.markFollowUpDone(task.id); FollowUpNotifier.refresh(this); toast("Done ✓"); render() }
-                l.addView(c)
-            }
+            l.addView(sec("Follow-ups"))
+            l.addView(group(*tasks.map { taskRow(it, false) }.toTypedArray()))
         }
+
+        // open at the latest message
+        val fresh = renderedScreen != 5 || lastDetailChat != selectedChat
+        lastDetailChat = selectedChat
         show(l)
+        if (fresh) (page.getChildAt(0) as? ScrollView)?.let { sv -> sv.postDelayed({ sv.fullScroll(View.FOCUS_DOWN) }, 80) }
     }
 
     private fun chatMenu(resolved: String) {
@@ -712,7 +782,6 @@ class MainActivity : Activity() {
                 setPadding(dp(4), dp(12), dp(4), dp(12)); setOnClickListener { dismiss(); tap() }
             })
             item(if (store.isStarred(selectedChat)) "Remove star" else "Star chat") { store.toggleStar(selectedChat); render() }
-            item("Use in API Lab") { navigate(2) }
             item("Clear conversation", terracotta) { store.clearConversation(selectedChat); toast("Cleared"); navigate(1) }
         }, positive = null, negative = "Close")
     }
@@ -721,7 +790,7 @@ class MainActivity : Activity() {
     // SCREEN 2 — API LAB
     // ══════════════════════════════════════════════════════════════════════════
     private fun lab() {
-        val l = shell("API Lab", "Test the AI pipeline directly. Nothing is sent to WhatsApp.", back = { navigate(3) })
+        val l = shell("API Lab", "Test the AI pipeline directly. Nothing is sent to WhatsApp.", back = { goBack() })
 
         l.addView(infoCard("Heads up",
             "This only tests the AI prompt/response. It skips dedupe and group/contact filters — those only run on real WhatsApp notifications. Use System Test in Settings to exercise the full real path.",
@@ -828,7 +897,7 @@ class MainActivity : Activity() {
     // SCREEN 3 — SETTINGS
     // ══════════════════════════════════════════════════════════════════════════
     private fun settings() {
-        val l = shell("Settings", back = { navigate(0) }, right = R.drawable.ic_settings to { navigate(8) })
+        val l = shell("Settings", menu = true)
         val gem = store.provider.equals("GEMINI", true)
         val provName = if (gem) "Gemini" else "Groq"
         val autoSwitch = Switch(this).apply {
@@ -848,13 +917,14 @@ class MainActivity : Activity() {
         ))
 
         val na = hasNotifAccess()
-        val bi = battIgnored()
+        val unrestricted = battIgnored()
         l.addView(sec("WhatsApp"))
         l.addView(group(
             settingRow(R.drawable.ic_bell, "Notification Access", value = if (na) "Granted" else "Not granted",
                 valueColor = if (na) sage else terracotta, tap = { openNotifAccess() }),
-            settingRow(R.drawable.ic_bolt, "Battery Optimization", value = if (bi) "Disabled" else "Enabled",
-                valueColor = if (bi) sage else terracotta, tap = { reqBattery() }),
+            settingRow(R.drawable.ic_bolt, "Battery Optimization", "Unrestricted lets Aria reply in the background",
+                value = if (unrestricted) "Unrestricted" else "Restricted",
+                valueColor = if (unrestricted) sage else terracotta, tap = { reqBattery() }),
             settingRow(R.drawable.ic_play, "Auto Launch", "Starts after reboot", value = "Enabled", valueColor = sage, tap = {
                 runCatching {
                     startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
@@ -864,11 +934,7 @@ class MainActivity : Activity() {
 
         l.addView(sec("More"))
         l.addView(group(
-            settingRow(R.drawable.ic_settings, "Advanced Settings", "Provider, filters, routine, timing", tap = { navigate(8) }),
-            settingRow(R.drawable.ic_activity, "System Test", tap = { navigate(6) }),
-            settingRow(R.drawable.ic_api, "API Lab", tap = { navigate(2) }),
-            settingRow(R.drawable.ic_bell, "Follow-up Tasks", tap = { navigate(7) }),
-            settingRow(R.drawable.ic_info, "About", tap = { navigate(4) }),
+            settingRow(R.drawable.ic_settings, "Advanced Settings", "Provider, groups, filters, routine, timing", tap = { navigate(8) }),
             settingRow(R.drawable.ic_palette, if (store.demoLoaded()) "Remove demo data" else "Load demo data",
                 "Preview the UI with fake chats", tap = {
                     if (store.demoLoaded()) { store.clearDemo(); toast("Demo data removed") } else { store.loadDemo(); toast("Demo data loaded") }
@@ -943,119 +1009,63 @@ class MainActivity : Activity() {
     // SCREEN 8 — ADVANCED SETTINGS (provider, filters, routine, timing, permissions)
     // ══════════════════════════════════════════════════════════════════════════
     private fun advancedSettings() {
-        val l = shell("Advanced Settings", back = { navigate(3) })
+        val l = shell("Advanced Settings", "Extra controls. Everyday options live in Settings.", back = { goBack() })
 
-        // ── Automation ────────────────────────────────────────────────────────
-        l.addView(sec("Automation"))
-        val sw = Switch(this).apply {
-            text = if (store.autoReply) "Auto Reply  ON" else "Auto Reply  OFF"
-            setTextColor(ink); textSize = 14f; isChecked = store.autoReply
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(4), 0, dp(4)) }
-            setOnCheckedChangeListener { _, c ->
-                store.autoReply = c; text = if (c) "Auto Reply  ON" else "Auto Reply  OFF"
-            }
+        fun toggleRow(iconRes: Int, title: String, sub: String, get: () -> Boolean, set: (Boolean) -> Unit): LinearLayout {
+            val sw = Switch(this).apply { isChecked = get(); setOnCheckedChangeListener { _, c -> set(c) } }
+            return settingRow(iconRes, title, sub, chevron = false, trailing = sw)
         }
-        l.addView(sw)
 
-        val supSw = Switch(this).apply {
-            text = if (store.suppressWaNotifications) "Suppress WA notifications  ON" else "Suppress WA notifications  OFF"
-            setTextColor(muted); textSize = 13f; isChecked = store.suppressWaNotifications
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(4), 0, dp(4)) }
-            setOnCheckedChangeListener { _, c ->
-                store.suppressWaNotifications = c
-                text = if (c) "Suppress WA notifications  ON" else "Suppress WA notifications  OFF"
-            }
-        }
-        l.addView(supSw)
+        // ── Replies ───────────────────────────────────────────────────────────
+        l.addView(sec("Replies"))
+        l.addView(group(
+            toggleRow(R.drawable.ic_chat, "Reply to groups", "Auto-reply in group chats", { store.replyToGroups }, { store.replyToGroups = it }),
+            toggleRow(R.drawable.ic_bell, "Suppress WhatsApp notifications", "Swap them for one Aria summary", { store.suppressWaNotifications }, { store.suppressWaNotifications = it })
+        ))
 
-        val groupSw = Switch(this).apply {
-            text = if (store.replyToGroups) "Reply to Groups  ON" else "Reply to Groups  OFF"
-            setTextColor(muted); textSize = 13f; isChecked = store.replyToGroups
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(4), 0, dp(4)) }
-            setOnCheckedChangeListener { _, c ->
-                store.replyToGroups = c
-                text = if (c) "Reply to Groups  ON" else "Reply to Groups  OFF"
-            }
-        }
-        l.addView(groupSw)
-
-        // ── Contact filter ───────────────────────────────────────────────────────
+        // ── Contact filter ────────────────────────────────────────────────────
         l.addView(sec("Contact Filter"))
-        l.addView(tv("Choose who Aria is allowed to auto-reply to.", 12f, muted).apply { setPadding(0, 0, 0, dp(6)) })
-        val filterRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            background = shape(surface, 13)
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            layoutParams = LinearLayout.LayoutParams(-1, dp(48)).apply { setMargins(0, dp(4), 0, dp(4)) }
-        }
-        val allBtn   = tv("ALL", 12f, ink).apply { typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(0, -1, 1f) }
-        val blockBtn = tv("BLOCKLIST", 12f, muted).apply { typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(0, -1, 1f) }
-        val whiteBtn = tv("WHITELIST", 12f, muted).apply { typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(0, -1, 1f) }
-        fun syncFilterMode() {
-            val mode = store.contactFilterMode
-            allBtn.background   = shape(if (mode == "NONE") surfaceGreen else surface, 10)
-            blockBtn.background = shape(if (mode == "BLOCKLIST") surfaceRed else surface, 10)
-            whiteBtn.background = shape(if (mode == "WHITELIST") surfaceTeal else surface, 10)
-            allBtn.setTextColor(if (mode == "NONE") ink else muted)
-            blockBtn.setTextColor(if (mode == "BLOCKLIST") ink else muted)
-            whiteBtn.setTextColor(if (mode == "WHITELIST") ink else muted)
-        }
-        allBtn.setOnClickListener   { store.contactFilterMode = "NONE";      render() }
-        blockBtn.setOnClickListener { store.contactFilterMode = "BLOCKLIST"; render() }
-        whiteBtn.setOnClickListener { store.contactFilterMode = "WHITELIST"; render() }
-        filterRow.addView(allBtn); filterRow.addView(blockBtn); filterRow.addView(whiteBtn); syncFilterMode()
-        l.addView(filterRow)
-
+        l.addView(tv("Choose who Aria is allowed to auto-reply to.", 12f, muted).apply { setPadding(dp(2), 0, 0, dp(6)) })
+        l.addView(segmented(listOf("NONE" to "All", "BLOCKLIST" to "Blocklist", "WHITELIST" to "Whitelist"), store.contactFilterMode) {
+            store.contactFilterMode = it; render()
+        })
         if (store.contactFilterMode != "NONE") {
-            val label = if (store.contactFilterMode == "BLOCKLIST") "Never reply to:" else "Only reply to:"
-            l.addView(tv(label, 11f, muted).apply { setPadding(0, dp(6), 0, dp(2)) })
-            store.contactExceptions().sorted().forEach { name ->
-                val c = card(surface2) {
-                    val row = LinearLayout(this@MainActivity).apply { gravity = Gravity.CENTER_VERTICAL }
-                    row.addView(tv(name, 13f, ink), LinearLayout.LayoutParams(0, -2, 1f))
-                    row.addView(tv("✕", 15f, terracotta))
-                    addView(row)
-                }
-                c.setOnClickListener { store.removeContactException(name); toast("Removed"); render() }
-                l.addView(c)
-            }
+            l.addView(tv(if (store.contactFilterMode == "BLOCKLIST") "Never reply to:" else "Only reply to:", 12f, muted).apply {
+                setPadding(dp(2), dp(8), 0, dp(2))
+            })
+            val names = store.contactExceptions().sorted()
+            if (names.isNotEmpty()) l.addView(group(*names.map { name ->
+                settingRow(R.drawable.ic_info, name, chevron = false, trailing = tv("✕", 15f, terracotta),
+                    tap = { store.removeContactException(name); toast("Removed"); render() })
+            }.toTypedArray()))
             val exceptionField = field("Contact name (exactly as it appears in Chats)")
             l.addView(exceptionField)
-            l.addView(actionRow("Pick from Contacts", R.drawable.ic_info, surfaceTeal) { pickContact() })
-            l.addView(actionRow("Add typed name to list", R.drawable.ic_save, surface2) {
-                val n = exceptionField.text.toString().trim()
-                if (n.isBlank()) { toast("Enter a name"); return@actionRow }
-                store.addContactException(n); toast("Added"); render()
-            })
+            l.addView(group(
+                settingRow(R.drawable.ic_info, "Pick from Contacts", tap = { pickContact() }),
+                settingRow(R.drawable.ic_save, "Add typed name", tap = {
+                    val n = exceptionField.text.toString().trim()
+                    if (n.isBlank()) toast("Enter a name") else { store.addContactException(n); toast("Added"); render() }
+                })
+            ))
         }
 
-        // ── Routine ───────────────────────────────────────────────────────────────
+        // ── Routine ───────────────────────────────────────────────────────────
         l.addView(sec("Routine"))
-        l.addView(tv("Tell Aria what you're usually doing at certain times, so it can decide whether to say you're busy.", 12f, muted).apply { setPadding(0, 0, 0, dp(6)) })
-        store.routines().forEach { r ->
-            val c = card(surface) {
-                val row = LinearLayout(this@MainActivity).apply { gravity = Gravity.CENTER_VERTICAL }
-                val col = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-                }
-                col.addView(tv(r.label, 14f, ink).apply { typeface = Typeface.DEFAULT_BOLD })
-                col.addView(tv("${minToHHmm(r.startMinutes)} – ${minToHHmm(r.endMinutes)}", 12f, muted).apply { setPadding(0, dp(2), 0, 0) })
-                row.addView(col)
-                row.addView(tv("✕", 16f, terracotta))
-                addView(row)
-            }
-            c.setOnClickListener { store.removeRoutine(r.id); toast("Removed"); render() }
-            l.addView(c)
-        }
+        l.addView(tv("Tell Aria what you're usually doing at certain times, so it can decide whether to say you're busy.", 12f, muted).apply { setPadding(dp(2), 0, 0, dp(6)) })
+        val routines = store.routines()
+        if (routines.isNotEmpty()) l.addView(group(*routines.map { r ->
+            settingRow(R.drawable.ic_clock, r.label, "${minToHHmm(r.startMinutes)} – ${minToHHmm(r.endMinutes)}",
+                chevron = false, trailing = tv("✕", 16f, terracotta),
+                tap = { store.removeRoutine(r.id); toast("Removed"); render() })
+        }.toTypedArray()))
         var newStart = 9 * 60
         var newEnd = 17 * 60
         val routineLabelField = field("Routine label (e.g. College, Sleep, Gym)")
         val startBtn = tv("Start: ${minToHHmm(newStart)}", 13f, ink).apply {
-            background = shape(surface2, 12); setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = shape(surface, 12); setPadding(dp(12), dp(12), dp(12), dp(12)); gravity = Gravity.CENTER
         }
         val endBtn = tv("End: ${minToHHmm(newEnd)}", 13f, ink).apply {
-            background = shape(surface2, 12); setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = shape(surface, 12); setPadding(dp(12), dp(12), dp(12), dp(12)); gravity = Gravity.CENTER
         }
         startBtn.setOnClickListener {
             TimePickerDialog(this, { _, hh, mm -> newStart = hh * 60 + mm; startBtn.text = "Start: ${minToHHmm(newStart)}" },
@@ -1067,109 +1077,49 @@ class MainActivity : Activity() {
         }
         l.addView(routineLabelField)
         val timeRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(4), 0, dp(4)) }
         }
         timeRow.addView(startBtn, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(0, 0, dp(6), 0) })
         timeRow.addView(endBtn, LinearLayout.LayoutParams(0, -2, 1f))
         l.addView(timeRow)
-        l.addView(actionRow("Add routine", R.drawable.ic_save, surfaceTeal) {
+        l.addView(group(settingRow(R.drawable.ic_save, "Add routine", tap = {
             val label = routineLabelField.text.toString().trim()
-            if (label.isBlank()) { toast("Enter a label"); return@actionRow }
-            store.addRoutine(label, newStart, newEnd)
-            toast("Routine added"); render()
-        })
+            if (label.isBlank()) toast("Enter a label") else { store.addRoutine(label, newStart, newEnd); toast("Routine added"); render() }
+        })))
 
-        // ── Provider ──────────────────────────────────────────────────────────
+        // ── Provider + reply wording ──────────────────────────────────────────
         l.addView(sec("AI Provider"))
-        val provRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            background = shape(surface, 13)
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            layoutParams = LinearLayout.LayoutParams(-1, dp(48)).apply { setMargins(0, dp(4), 0, dp(4)) }
-        }
-        val groqBtn = tv("GROQ", 13f, ink).apply {
-            typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(0, -1, 1f)
-        }
-        val gemBtn = tv("GEMINI", 13f, muted).apply {
-            typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(0, -1, 1f)
-        }
-        fun syncProv() {
-            val g = store.provider.equals("GROQ", true)
-            groqBtn.background = shape(if (g) surfaceGreen else surface, 10)
-            gemBtn.background  = shape(if (!g) surfaceTeal else surface, 10)
-            groqBtn.setTextColor(if (g) ink else muted)
-            gemBtn.setTextColor(if (!g) ink else muted)
-        }
-        groqBtn.setOnClickListener { store.provider = "GROQ";   syncProv() }
-        gemBtn.setOnClickListener  { store.provider = "GEMINI"; syncProv() }
-        provRow.addView(groqBtn); provRow.addView(gemBtn); syncProv(); l.addView(provRow)
+        l.addView(segmented(listOf("GROQ" to "Groq", "GEMINI" to "Gemini"), store.provider) { store.provider = it; render() })
+        l.addView(tv("Groq endpoint URL", 12f, muted).apply { setPadding(dp(2), dp(8), 0, 0) })
+        val epField = field("Endpoint URL", store.endpoint)
+        l.addView(epField)
 
-        // Groq fields
-        l.addView(sec("Groq"))
-        val epField    = field("Endpoint URL", store.endpoint)
-        val modelField = field("Model", store.model)
-        val keyField   = field("API key", if (store.apiKey().isBlank()) "" else "••••••••••••", true)
-        l.addView(epField); l.addView(modelField); l.addView(keyField)
-
-        // Gemini fields
-        l.addView(sec("Gemini"))
-        val gmModel = field("Model", store.geminiModel)
-        val gmKey   = field("API key", if (store.geminiApiKey().isBlank()) "" else "••••••••••••", true)
-        l.addView(gmModel); l.addView(gmKey)
-
-        // Reply behaviour
-        l.addView(sec("Reply Behavior"))
-        val promptField = field("System prompt", store.systemPrompt, multi = true)
+        l.addView(sec("Reply Marker & Timing"))
+        l.addView(tv("The marker is added to the start of every reply. If nobody has messaged for longer than the gap, Aria opens with the introduction.", 12f, muted).apply { setPadding(dp(2), 0, 0, dp(6)) })
         val markerField = field("Reply marker", store.marker)
-        val minField    = field("Min delay (s)", store.minDelay.toString()).apply { inputType = InputType.TYPE_CLASS_NUMBER }
-        val maxField    = field("Max delay (s)", store.maxDelay.toString()).apply { inputType = InputType.TYPE_CLASS_NUMBER }
-        l.addView(promptField); l.addView(markerField); l.addView(minField); l.addView(maxField)
-
-        // ── Conversation timing ──────────────────────────────────────────────────
-        l.addView(sec("Conversation Timing"))
-        l.addView(tv("If nobody has messaged in longer than the gap below, Aria opens with the introduction. Otherwise it just replies normally.", 12f, muted).apply { setPadding(0, 0, 0, dp(6)) })
         val introField = field("Introduction message", store.introMessage, multi = true)
-        val gapField   = field("Re-intro gap (hours)", store.reIntroGapHours.toString()).apply { inputType = InputType.TYPE_CLASS_NUMBER }
-        l.addView(introField); l.addView(gapField)
-
-        // Save
-        l.addView(sec("Save"))
-        l.addView(actionRow("Save all settings", R.drawable.ic_save, surfaceGreen) {
-            store.autoReply            = sw.isChecked
-            store.suppressWaNotifications = supSw.isChecked
-            store.endpoint             = epField.text.toString().trim().ifBlank { AriaStore.DEFAULT_ENDPOINT }
-            store.model                = modelField.text.toString().trim().ifBlank { "openai/gpt-oss-120b" }
-            if (!keyField.text.toString().startsWith("••")) store.setApiKey(keyField.text.toString())
-            store.geminiModel          = gmModel.text.toString().trim().ifBlank { "gemini-2.5-flash" }
-            if (!gmKey.text.toString().startsWith("••")) store.setGeminiApiKey(gmKey.text.toString())
-            store.systemPrompt         = promptField.text.toString().trim().ifBlank { AriaStore.DEFAULT_PROMPT }
-            store.marker               = markerField.text.toString()
-            store.minDelay             = (minField.text.toString().toIntOrNull() ?: 2).coerceAtLeast(0)
-            store.maxDelay             = (maxField.text.toString().toIntOrNull() ?: 5).coerceAtLeast(store.minDelay)
-            store.replyToGroups        = groupSw.isChecked
-            store.introMessage         = introField.text.toString().trim().ifBlank { AriaStore.DEFAULT_INTRO }
-            store.reIntroGapHours      = (gapField.text.toString().toIntOrNull() ?: 5).coerceAtLeast(0)
-            store.logEvent("Settings saved", true); toast("Saved ✓"); render()
-        })
-        l.addView(actionRow("Reset system prompt", R.drawable.ic_reset, surface2) {
-            store.systemPrompt = AriaStore.DEFAULT_PROMPT; toast("Reset"); render()
-        })
-        l.addView(actionRow("Clear API keys", R.drawable.ic_trash, surfaceRed) {
-            store.clearApiKey(); store.clearGeminiApiKey(); toast("Keys cleared"); render()
+        val gapField = field("Re-intro gap (hours)", store.reIntroGapHours.toString()).apply { inputType = InputType.TYPE_CLASS_NUMBER }
+        l.addView(markerField); l.addView(introField); l.addView(gapField)
+        l.addView(primaryButton("Save") {
+            store.endpoint = epField.text.toString().trim().ifBlank { AriaStore.DEFAULT_ENDPOINT }
+            store.marker = markerField.text.toString()
+            store.introMessage = introField.text.toString().trim().ifBlank { AriaStore.DEFAULT_INTRO }
+            store.reIntroGapHours = (gapField.text.toString().toIntOrNull() ?: 5).coerceAtLeast(0)
+            store.logEvent("Advanced settings saved", true); toast("Saved ✓"); render()
         })
 
-        // Permissions
-        l.addView(sec("Permissions"))
-        l.addView(actionRow("Notification Access", R.drawable.ic_bell, surface2) { openNotifAccess() })
-        l.addView(actionRow("Battery Optimization", R.drawable.ic_bolt, surface2) { reqBattery() })
-        l.addView(actionRow("Contacts (${if (store.contactsPermissionGranted) "granted" else "not granted"})", R.drawable.ic_info, surface2) { reqContacts() })
-        l.addView(actionRow("Restart Notification Listener", R.drawable.ic_reset, surface2) {
-            AriaNotificationListener.rebind(this); toast("Requested — give it a few seconds")
-        })
-        l.addView(tv("If messages stop being captured (common on some phones' battery savers, or with the ringer on silent), tap the restart above, or open your phone's App Info → Battery for Aria and WhatsApp and allow unrestricted background activity / autostart.", 11f, muted).apply { setPadding(0, dp(6), 0, 0) })
+        // ── Maintenance ───────────────────────────────────────────────────────
+        l.addView(sec("Maintenance"))
+        l.addView(group(
+            settingRow(R.drawable.ic_info, "Contacts access", "Show contact names instead of numbers",
+                value = if (store.contactsPermissionGranted) "Granted" else "Not granted",
+                valueColor = if (store.contactsPermissionGranted) sage else terracotta, tap = { reqContacts() }),
+            settingRow(R.drawable.ic_reset, "Restart notification listener", "Use if messages stop being captured",
+                tap = { AriaNotificationListener.rebind(this); toast("Requested — give it a few seconds") }),
+            settingRow(R.drawable.ic_trash, "Clear API keys", "Removes the saved Groq and Gemini keys",
+                tap = { store.clearApiKey(); store.clearGeminiApiKey(); toast("Keys cleared"); render() })
+        ))
+        l.addView(tv("If messages stop being captured (common with battery savers, or with the ringer on silent), restart the listener above, or open your phone's App Info → Battery for Aria and WhatsApp and allow unrestricted background activity / autostart.", 11f, muted).apply { setPadding(dp(2), dp(8), 0, 0) })
 
         show(l)
     }
@@ -1178,11 +1128,13 @@ class MainActivity : Activity() {
     // SCREEN 6 — DIAGNOSTICS (sub-page from Settings)
     // ══════════════════════════════════════════════════════════════════════════
     private fun diagnostics() {
-        val l = shell("System Test", "Run each layer independently", back = { navigate(3) }, right = R.drawable.ic_info to { navigate(4) })
+        val l = shell("System Test", "Run each layer independently", back = { goBack() }, right = R.drawable.ic_info to {
+            infoSheet("System Test", "Each row checks one part of the reply pipeline. Tap a row marked Fix to repair it.\n\nRun Full Test posts a fake notification through the same path real WhatsApp messages take, and the result appears below.")
+        })
 
         val checks: List<Triple<Int, String, Pair<Boolean, () -> Unit>>> = listOf(
             Triple(R.drawable.ic_bell, "Notification Access", hasNotifAccess() to { openNotifAccess() }),
-            Triple(R.drawable.ic_bolt, "Battery Optimization", battIgnored() to { reqBattery() }),
+            Triple(R.drawable.ic_bolt, "Battery: unrestricted", battIgnored() to { reqBattery() }),
             Triple(R.drawable.ic_chat, "WhatsApp Listener", (hasNotifAccess() && store.lastTargetAt > 0L) to { AriaNotificationListener.rebind(this); toast("Listener restart requested") }),
             Triple(R.drawable.ic_api, "${if (store.provider.equals("GEMINI", true)) "Gemini" else "Groq"} API Connection",
                 (store.hasApiKey() && store.lastError.isBlank()) to { navigate(2) }),
@@ -1293,76 +1245,29 @@ class MainActivity : Activity() {
     private fun isTestSender(name: String) = name.trim().lowercase() in testSenderNames
 
     private fun followUps() {
-        val l = shell("Follow-ups", "", back = { navigate(0) })
-        val tasks = store.followUps()
+        val l = shell("Follow-ups", "What Aria promised to do. Newest first.", back = { goBack() })
+        val all = store.followUps()
+        val pending = all.filter { !it.done }.sortedByDescending { it.createdAt }
+        val done = all.filter { it.done }.sortedByDescending { it.createdAt }
 
-        if (tasks.isEmpty()) {
-            l.addView(infoCard("None", "Aria has made no commitments yet.", surface, R.drawable.ic_bell))
+        if (all.isEmpty()) {
+            l.addView(infoCard("None yet", "Aria hasn't made any commitments yet.", surface, R.drawable.ic_bell))
         } else {
-            val pending = tasks.filter { !it.done }
-            val done    = tasks.filter { it.done }
-
-            val realPending = pending.filter { !isTestSender(it.sender) }
-            val testPending = pending.filter { isTestSender(it.sender) }
-
-            fun renderContactBox(sender: String, contactTasks: List<AriaStore.FollowUpTask>) {
-                val resolved = store.resolvedName(sender)
-                val display = if (resolved != sender) resolved else sender
-                val newest = contactTasks.maxByOrNull { it.createdAt }
-                val c = card(surfaceGold) {
-                    val row = LinearLayout(this@MainActivity).apply { gravity = Gravity.CENTER_VERTICAL }
-                    val col = LinearLayout(this@MainActivity).apply {
-                        orientation = LinearLayout.VERTICAL
-                        layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-                    }
-                    col.addView(tv(display, 15f, ink).apply { typeface = Typeface.DEFAULT_BOLD })
-                    col.addView(tv("${contactTasks.size} follow-up${if (contactTasks.size == 1) "" else "s"} pending", 11f, muted).apply { setPadding(0, dp(2), 0, 0) })
-                    if (newest != null) col.addView(tv(newest.commitment, 13f, ink).apply { setPadding(0, dp(4), 0, 0) })
-                    row.addView(col)
-                    row.addView(tv("›", 18f, muted))
-                    addView(row)
-                }
-                c.setOnClickListener { selectedChat = sender; navigate(5) }
-                l.addView(c)
+            if (pending.isEmpty()) {
+                l.addView(infoCard("All caught up", "No pending follow-ups.", surfaceGreen, R.drawable.ic_bell))
+            } else {
+                l.addView(sec("Pending (${pending.size})"))
+                l.addView(group(*pending.map { taskRow(it, true) }.toTypedArray()))
+                l.addView(tv("Tap ○ to mark done. Tap a row to open that chat.", 11f, muted).apply { setPadding(dp(2), dp(6), 0, 0) })
             }
-
-            if (realPending.isNotEmpty()) {
-                l.addView(sec("Pending (${realPending.size}) — tap a contact to view/complete"))
-                realPending.groupBy { it.sender }.toSortedMap(compareBy { it.lowercase() }).forEach { (sender, contactTasks) ->
-                    renderContactBox(sender, contactTasks)
-                }
-            }
-
-            if (testPending.isNotEmpty()) {
-                l.addView(sec("Test data — from Lab / synthetic tests, not real contacts"))
-                testPending.groupBy { it.sender }.forEach { (sender, contactTasks) ->
-                    renderContactBox(sender, contactTasks)
-                }
-            }
-
             if (done.isNotEmpty()) {
                 l.addView(sec("Done (${done.size})"))
-                done.takeLast(5).reversed().forEach { task ->
-                    l.addView(card(surfaceGreen) {
-                        val row = LinearLayout(this@MainActivity).apply { gravity = Gravity.CENTER_VERTICAL }
-                        row.addView(tv("✓  ", 16f, sage))
-                        val col = LinearLayout(this@MainActivity).apply {
-                            orientation = LinearLayout.VERTICAL
-                            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-                        }
-                        col.addView(tv(task.sender, 10f, muted).apply { typeface = Typeface.DEFAULT_BOLD })
-                        col.addView(tv(task.commitment, 13f, muted).apply { setPadding(0, dp(2), 0, 0) })
-                        row.addView(col)
-                        addView(row)
-                    })
-                }
+                l.addView(group(*done.take(10).map { taskRow(it, true) }.toTypedArray()))
+                l.addView(actionRow("Clear completed", R.drawable.ic_trash, surface2) {
+                    store.clearDoneFollowUps(); FollowUpNotifier.refresh(this); toast("Cleared"); render()
+                })
             }
         }
-
-        l.addView(sec("Actions"))
-        l.addView(actionRow("Clear completed", R.drawable.ic_trash, surface2) {
-            store.clearDoneFollowUps(); FollowUpNotifier.refresh(this); toast("Cleared"); render()
-        })
         show(l)
     }
 
@@ -1370,7 +1275,7 @@ class MainActivity : Activity() {
     // SCREEN 4 — SYSTEM
     // ══════════════════════════════════════════════════════════════════════════
     private fun systemPage() {
-        val l = shell("About", back = { navigate(3) })
+        val l = shell("About", back = { goBack() })
         val ver = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(0, dp(18), 0, dp(14)) }
         box.addView(ImageView(this).apply { setImageResource(R.drawable.ic_aria) }, LinearLayout.LayoutParams(dp(88), dp(88)))
@@ -1382,8 +1287,6 @@ class MainActivity : Activity() {
         l.addView(infoCard("Security",    "API keys encrypted with Android Keystore AES-256-GCM. Notification text is untrusted input — never executed as instructions.", surface, R.drawable.ic_key))
         l.addView(infoCard("Pipeline",    "WA notification → dedup (key + content) → contact resolve → group/contact filter → burst engine → context window → AI generation → RemoteInput delivery → follow-up tag extraction.", surfaceGreen, R.drawable.ic_bolt))
         l.addView(infoCard("Compatibility","Android 8+ (API 26+). WA direct replies require WhatsApp to expose a RemoteInput action on the notification.", surface, R.drawable.ic_info))
-        l.addView(sec("Actions"))
-        l.addView(actionRow("System Test", R.drawable.ic_activity, surface2) { navigate(6) })
         show(l)
     }
 
@@ -1391,7 +1294,9 @@ class MainActivity : Activity() {
     // SCREEN 9 — LOGS
     // ══════════════════════════════════════════════════════════════════════════
     private fun logsPage() {
-        val l = shell("Logs", menu = true, right = R.drawable.ic_info to { navigate(4) })
+        val l = shell("Logs", menu = true, right = R.drawable.ic_info to {
+            infoSheet("Logs", "The last events Aria handled, newest first: messages captured, replies sent, chats skipped by your filters, and errors.\n\nUse the chips to show only one kind.")
+        })
         val chips = LinearLayout(this).apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(6), 0, dp(10)) } }
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         l.addView(chips); l.addView(box)
