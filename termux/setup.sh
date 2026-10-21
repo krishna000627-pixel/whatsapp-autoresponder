@@ -1,12 +1,14 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# One-time setup for the clean source, run from Termux inside this folder:
-#   bash termux/setup.sh
-# Connects to the EXISTING repo (history kept), makes sure the signing secrets exist
-# (never creates a new keystore: a new one could not update the installed app), pushes, builds.
+# One-time setup for the Aria build (separate PRIVATE repo, own keystore).
+#   bash termux/setup.sh            -> repo "aria-reply"
+#   bash termux/setup.sh my-repo    -> custom repo name
+# Creates a NEW private repo and signs with your DEFAULT dev keystore (~/wa_responder.jks,
+# same one as the original Aria), so both install over each other (same package).
+# Override with ARIA_KS=path ARIA_ALIAS=alias. If the file is missing, a new one is created there.
 set -euo pipefail
 
 GH_USER="krishna000627-pixel"
-REPO="${1:-whatsapp-autoresponder}"
+REPO="${1:-aria-reply}"
 KS_FILE="${ARIA_KS:-$HOME/wa_responder.jks}"
 KS_ALIAS="${ARIA_ALIAS:-wa_key}"
 
@@ -14,6 +16,7 @@ cd "$(dirname "$0")/.."
 
 echo "==> Installing tools"
 pkg install -y git gh
+command -v keytool >/dev/null || pkg install -y openjdk-17
 
 echo "==> GitHub login"
 gh auth status >/dev/null 2>&1 || gh auth login
@@ -28,20 +31,28 @@ if ! gh repo view "$GH_USER/$REPO" >/dev/null 2>&1; then
 fi
 git remote get-url origin >/dev/null 2>&1 || git remote add origin "https://github.com/$GH_USER/$REPO.git"
 
-BR="main"
-if git ls-remote --exit-code --heads origin >/dev/null 2>&1; then
-  BR="$(git remote show origin | sed -n 's/.*HEAD branch: //p')"
-  git fetch origin "$BR"
-  git checkout -B "$BR"
-  git reset --soft "origin/$BR"   # keep history; old files show up as deleted in the next commit
-fi
-
-echo "==> Signing secrets"
+echo "==> Signing key"
 if gh secret list --repo "$GH_USER/$REPO" | grep -q '^ARIA_KEYSTORE_BASE64'; then
   echo "Secrets already set, leaving them as they are."
 else
-  [ -f "$KS_FILE" ] || { echo "Keystore not found at $KS_FILE (set ARIA_KS=path and retry)"; exit 1; }
-  read -r -s -p "Keystore password: " PASS; echo
+  if [ ! -f "$KS_FILE" ]; then
+    read -r -s -p "Choose a keystore password (min 6 chars): " PASS; echo
+    keytool -genkeypair -v -keystore "$KS_FILE" -alias "$KS_ALIAS" -keyalg RSA -keysize 2048 \
+      -validity 10000 -storepass "$PASS" -keypass "$PASS" -dname "CN=Aria Reply"
+    echo "==> Created $KS_FILE  (back it up!)"
+  else
+    for TRY in 1 2 3; do
+      read -r -s -p "Keystore password for $KS_FILE: " PASS; echo
+      TMP="$(mktemp -u).p12"
+      if keytool -importkeystore -srckeystore "$KS_FILE" -srcalias "$KS_ALIAS" -srcstorepass "$PASS" -srckeypass "$PASS" \
+           -destkeystore "$TMP" -deststoretype PKCS12 -deststorepass "$PASS" -destkeypass "$PASS" -noprompt >/dev/null 2>&1; then
+        rm -f "$TMP"; echo "==> Password OK"; break
+      fi
+      rm -f "$TMP"; PASS=""
+      echo "Wrong password, or alias "$KS_ALIAS" is not in this keystore. Try again."
+    done
+    [ -n "${PASS:-}" ] || { echo "Giving up. To use a fresh key instead: ARIA_KS=\$HOME/aria.jks bash termux/setup.sh"; exit 1; }
+  fi
   base64 -w0 "$KS_FILE" | gh secret set ARIA_KEYSTORE_BASE64 --repo "$GH_USER/$REPO"
   gh secret set ARIA_KEYSTORE_PASSWORD --repo "$GH_USER/$REPO" --body "$PASS"
   gh secret set ARIA_KEY_PASSWORD      --repo "$GH_USER/$REPO" --body "$PASS"
@@ -50,7 +61,7 @@ fi
 
 echo "==> Pushing"
 git add -A
-git diff --cached --quiet || git commit -m "Clean source v40"
-git push -u origin "$BR"
+git diff --cached --quiet || git commit -m "Aria v$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -1)"
+git push -u origin HEAD
 
 bash termux/release.sh --no-commit

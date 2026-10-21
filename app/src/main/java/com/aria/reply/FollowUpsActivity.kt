@@ -35,7 +35,7 @@ class FollowUpsActivity : Activity() {
     private val terracotta = Color.rgb(236, 112, 100)
     private val ink        = Color.rgb(232, 245, 238)
     private val border     = Color.rgb(27, 52, 43)
-    private val testNames  = setOf("testuser", "aria test contact")
+    private val testNames  = setOf("testuser", "aria test contact", "aria test contact")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

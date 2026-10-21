@@ -1,7 +1,7 @@
 package com.aria.reply
 
 /**
- * Scans an Aria reply for commitment phrases and extracts a short description
+ * Scans a Aria reply for commitment phrases and extracts a short description
  * of the promise so it can be persisted as a follow-up task.
  */
 object FollowUpDetector {
