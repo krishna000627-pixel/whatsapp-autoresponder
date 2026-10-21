@@ -1,7 +1,7 @@
 # Version log
 
-## v50 (Aria)
-- Renamed Pebble -> Aria and Khushi -> Krishna (her -> his) across app name, UI text, notifications and AI persona. Package name com.aria.reply unchanged.
+## v51 (Aria)
+- Renamed Pebble -> Aria and Khushi -> Krishna (her -> his) across app name, UI text, notifications and AI persona; launcher icon "P" -> "A". Package name com.aria.reply unchanged.
 
 ## v40 (versionCode 40)
 - Fix: single reply per message. The old "seen-gate" held every further reply to a sender until you opened/cleared the chat, so replies depended on marking as read. It is removed (the read-state flag and the notification-removed re-arm are gone). Each new message, or burst of messages inside the delay window, now gets one reply; duplicates are still blocked by the key (12 s) and content (20 s) dedupe.
