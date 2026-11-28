@@ -73,7 +73,7 @@ class AriaNotificationListener : NotificationListenerService() {
         if (title.isBlank() || text.isBlank()) return
 
         // ── Deduplicate by notification key (SBN key) ─────────────────────────
-        val dedupeKey = sbn.key.ifBlank { "$pkg|$title|$text" }
+        val dedupeKey = "${sbn.key.ifBlank { "$pkg|$title" }}|${text.hashCode()}"
         if (!synthetic && store.checkAndMarkSeen(dedupeKey)) {
             store.logEvent("Deduplicated notification key: $dedupeKey", null); return
         }
