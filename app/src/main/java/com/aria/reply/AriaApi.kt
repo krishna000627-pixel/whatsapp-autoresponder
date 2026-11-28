@@ -9,11 +9,16 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 object AriaApi {
-    private val client = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(45, TimeUnit.SECONDS).build()
+    private val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).writeTimeout(20, TimeUnit.SECONDS).readTimeout(35, TimeUnit.SECONDS).callTimeout(40, TimeUnit.SECONDS).build()
     data class Result(val ok: Boolean, val code: Int, val reply: String, val raw: String, val error: String = "")
 
     fun generate(store: AriaStore, sender: String, message: String, context: List<AriaStore.ChatMessage> = emptyList()): Result {
-        return if (store.provider.equals("GEMINI", true)) generateGemini(store, sender, message, context) else generateGroq(store, sender, message, context)
+        return try {
+            if (store.provider.equals("GEMINI", true)) generateGemini(store, sender, message, context)
+            else generateGroq(store, sender, message, context)
+        } catch (t: Throwable) {
+            Result(false, 0, "", "", t.message ?: t.javaClass.simpleName)
+        }
     }
 
     private fun generateGroq(store: AriaStore, sender: String, message: String, context: List<AriaStore.ChatMessage>): Result {
@@ -81,7 +86,11 @@ object AriaApi {
         return try {
             client.newCall(request).execute().use { response ->
                 val raw = response.body?.string().orEmpty()
-                if (!response.isSuccessful) return Result(false, response.code, "", raw, "HTTP ${response.code}")
+                if (!response.isSuccessful) {
+                    val apiErr = runCatching { JSONObject(raw).optJSONObject("error")?.optString("message").orEmpty() }.getOrDefault("")
+                    val msg = if (apiErr.isNotBlank()) "HTTP ${response.code}: $apiErr" else "HTTP ${response.code}"
+                    return Result(false, response.code, "", raw, msg)
+                }
                 val reply = parser(raw).trim()
                 if (reply.isBlank()) Result(false, response.code, "", raw, "No reply text found in API response") else Result(true, response.code, reply, raw)
             }

@@ -27,6 +27,21 @@ class AriaNotificationListener : NotificationListenerService() {
         super.onCreate()
         store = AriaStore(this)
         ensureFollowUpChannel()
+        AriaKeepAliveService.sync(applicationContext)
+    }
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        isConnected = true
+        store.logEvent("Notification listener connected", true)
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        isConnected = false
+        store.logEvent("Notification listener disconnected — requesting rebind", false)
+        rebind(applicationContext)
+        AriaKeepAliveService.sync(applicationContext)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
@@ -59,7 +74,7 @@ class AriaNotificationListener : NotificationListenerService() {
 
         // ── Deduplicate by notification key (SBN key) ─────────────────────────
         val dedupeKey = sbn.key.ifBlank { "$pkg|$title|$text" }
-        if (store.checkAndMarkSeen(dedupeKey)) {
+        if (!synthetic && store.checkAndMarkSeen(dedupeKey)) {
             store.logEvent("Deduplicated notification key: $dedupeKey", null); return
         }
 
@@ -173,6 +188,9 @@ class AriaNotificationListener : NotificationListenerService() {
                     store.lastError = "RemoteInput PendingIntent could not be sent"
                     store.logEvent("RemoteInput reply send failed", false)
                 }
+            } catch (t: Throwable) {
+                store.lastError = "Worker error: ${t.message ?: t.javaClass.simpleName}"
+                store.logEvent("AI worker exception: ${t.message}", false)
             } finally {
                 inFlight.remove(conversationKey)
             }
@@ -212,6 +230,7 @@ class AriaNotificationListener : NotificationListenerService() {
     companion object {
         private const val CHANNEL_SUMMARY  = "aria_summary"
 
+        @Volatile var isConnected: Boolean = false
         @Volatile private var lastReplyAction: Notification.Action? = null
         @Volatile private var lastRemoteInput: RemoteInput? = null
 

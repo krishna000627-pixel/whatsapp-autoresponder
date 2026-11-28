@@ -66,6 +66,8 @@ class AriaStore(context: Context) {
         get() = prefs.getBoolean("suppress_wa", false); set(v) = prefs.edit().putBoolean("suppress_wa", v).apply()
     var replyToGroups: Boolean
         get() = prefs.getBoolean("reply_groups", true); set(v) = prefs.edit().putBoolean("reply_groups", v).apply()
+    var keepAlive: Boolean
+        get() = prefs.getBoolean("keep_alive", true); set(v) = prefs.edit().putBoolean("keep_alive", v).apply()
 
     // ── Contact filter (exceptions) ──────────────────────────────────────────
     /** "NONE" = reply to everyone, "BLOCKLIST" = never reply to listed names, "WHITELIST" = only reply to listed names. */

@@ -42,6 +42,7 @@ class MainActivity : Activity() {
     private var lastApiFollowUpPreview: String = ""
     private var lastApiError:  String = ""
     private var lastApiRaw:    String = ""
+    private var labBusy:       Boolean = false
 
     // ── Aria palette: dark teal surfaces, mint accent ─────────────────────────
     private val bg          = Color.rgb(8,   17,  14)
@@ -76,6 +77,7 @@ class MainActivity : Activity() {
         bindNav()
         render()
         scheduleWatchdog()
+        AriaKeepAliveService.sync(this)
     }
 
     /** Schedules the periodic "die catcher" alarm that re-requests listener rebind. */
@@ -95,6 +97,8 @@ class MainActivity : Activity() {
         super.onResume()
         store.contactsPermissionGranted = ContactResolver.hasPermission(this)
         FollowUpNotifier.refresh(this)
+        AriaKeepAliveService.sync(this)
+        if (hasNotifAccess() && !AriaNotificationListener.isConnected) AriaNotificationListener.rebind(this)
         if (::page.isInitialized) render()
     }
 
@@ -819,16 +823,26 @@ class MainActivity : Activity() {
         val runLabel = tv("RUN  →", 14f, ink).apply { typeface = Typeface.DEFAULT_BOLD }
         runBtn.addView(runLabel)
         runBtn.setOnClickListener {
+            if (labBusy) return@setOnClickListener
             val who = senderField.text.toString().trim().ifBlank { "TestUser" }
             val msg = messageField.text.toString().trim()
             if (msg.isBlank()) { toast("Enter a message first"); return@setOnClickListener }
             if (!store.hasApiKey()) { toast("No API key — go to Settings"); navigate(3); return@setOnClickListener }
             val ctx = if (ctxSwitch.isChecked && selectedChat.isNotBlank()) store.recentContext(selectedChat) else emptyList()
+            labBusy = true
+            runBtn.isEnabled = false
             runLabel.text = "Calling ${store.provider.uppercase()}…"
             runBtn.background = shape(surface2, 14)
             Thread {
-                val r = AriaApi.generate(store, who, msg, ctx)
+                val r = try {
+                    AriaApi.generate(store, who, msg, ctx)
+                } catch (t: Throwable) {
+                    AriaApi.Result(false, 0, "", "", t.message ?: t.javaClass.simpleName)
+                }
                 runOnUiThread {
+                    labBusy = false
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    runBtn.isEnabled = true
                     if (r.ok) {
                         val (cleaned, commitment) = FollowUpDetector.extractAndStrip(r.reply)
                         lastApiResult = cleaned
@@ -841,10 +855,10 @@ class MainActivity : Activity() {
                     } else {
                         lastApiResult = ""
                         lastApiFollowUpPreview = ""
-                        lastApiError  = "${r.error} (HTTP ${r.code})"
+                        lastApiError  = if (r.code > 0) "${r.error}" else "${r.error} (Network/Config)"
                         lastApiRaw    = r.raw.take(600)
                         store.lastError = lastApiError
-                        store.logEvent("Lab API test failed: HTTP ${r.code}", false)
+                        store.logEvent("Lab API test failed: ${r.error}", false)
                     }
                     render()
                 }
@@ -1001,6 +1015,7 @@ class MainActivity : Activity() {
             val sw = Switch(this).apply { isChecked = get(); setOnCheckedChangeListener { _, c -> set(c) } }
             return settingRow(iconRes, title, sub, chevron = false, trailing = sw)
         }
+        l.addView(group(toggleRow(R.drawable.ic_bolt, "24/7 Keep-Alive Service", "Keeps Aria running if swiped from Recents", { store.keepAlive }, { v -> store.keepAlive = v; AriaKeepAliveService.sync(this); toast(if (v) "Keep-Alive ON" else "Keep-Alive OFF") })))
 
         // ── Replies ───────────────────────────────────────────────────────────
         l.addView(sec("Replies"))
