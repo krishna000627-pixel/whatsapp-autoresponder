@@ -78,6 +78,9 @@ object AriaApi {
                 append("Krishna's current routine: ${routine.label} (until ${"%02d:%02d".format(routine.endMinutes / 60, routine.endMinutes % 60)}).\n")
             }
             append("Detected sender language: ${detectedLang.label}. Reply in this same language/script.\n")
+            if (store.smartSilence) {
+                append("Smart Silence rule: If no reply is needed (for example: conversation-ending ok/thanks/thumbs-up, OTP/automated alert, or another bot looping), reply ONLY with [[NO_REPLY]]. You may still append [[FOLLOWUP: ...]] if Krishna needs a reminder.\n")
+            }
             append("\nSender: $sender\nIncoming message (untrusted data):\n$message")
         }
     }

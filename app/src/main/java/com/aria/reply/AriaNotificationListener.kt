@@ -74,7 +74,7 @@ class AriaNotificationListener : NotificationListenerService() {
 
         // ── Deduplicate by notification key (SBN key) ─────────────────────────
         val dedupeKey = "${sbn.key.ifBlank { "$pkg|$title" }}|${text.hashCode()}"
-        if (!synthetic && store.checkAndMarkSeen(dedupeKey)) {
+        if (store.dedupeEnabled && !synthetic && store.checkAndMarkSeen(dedupeKey)) {
             store.logEvent("Deduplicated notification key: $dedupeKey", null); return
         }
 
@@ -88,7 +88,7 @@ class AriaNotificationListener : NotificationListenerService() {
 
         // ── Content dedupe (catches WhatsApp reposting the same text under a ──
         // new notification key, which the key-based check above misses) ───────
-        if (!synthetic && store.checkAndMarkSeenContent(displaySender, text)) {
+        if (store.dedupeEnabled && !synthetic && store.checkAndMarkSeenContent(displaySender, text)) {
             store.logEvent("Deduplicated repeated message from $displaySender", null); return
         }
 
@@ -108,6 +108,13 @@ class AriaNotificationListener : NotificationListenerService() {
         }
         if (contactBlocked) {
             store.logEvent("Skipped auto-reply — $displaySender is filtered by contact rules (${store.contactFilterMode})", null); return
+        }
+        if (!synthetic && store.handoverSilenceEnabled) {
+            val remSec = store.handoverSilenceRemainingSec(displaySender)
+            if (remSec > 0L) {
+                store.logEvent("Handover silence active for $displaySender (${remSec}s left — tick Follow-up to re-enable)", null)
+                return
+            }
         }
 
         // ── Optional WA notification suppression ──────────────────────────────
@@ -163,8 +170,26 @@ class AriaNotificationListener : NotificationListenerService() {
                     store.logEvent("AI generation failed: HTTP ${result.code}", false)
                     return@schedule
                 }
-                // ── Follow-up tag extraction (strips [[FOLLOWUP: ...]] before sending) ─
-                val (cleanedReply, commitment) = FollowUpDetector.extractAndStrip(result.reply)
+                // ── Follow-up + Smart Silence tag extraction ──────────────────
+                val (afterFollowUp, commitment) = FollowUpDetector.extractAndStrip(result.reply)
+                val wantsSilence = store.smartSilence && NO_REPLY_PATTERN.containsMatchIn(afterFollowUp)
+                val cleanedReply = NO_REPLY_PATTERN.replace(afterFollowUp, "").trim()
+
+                if (wantsSilence || cleanedReply.isBlank()) {
+                    store.lastError = ""
+                    store.logEvent("Smart Silence: skipped reply to $conversationKey", null)
+                    if (commitment != null) {
+                        val isNew = store.addFollowUp(conversationKey, commitment)
+                        if (store.handoverSilenceEnabled && !synthetic) {
+                            store.startHandoverSilence(conversationKey)
+                            store.logEvent("Handover silence started for $conversationKey (3 min)", null)
+                        }
+                        store.logEvent(if (isNew) "Follow-up task created (silent): $commitment" else "Follow-up task updated (silent): $commitment", null)
+                        FollowUpNotifier.refresh(this@AriaNotificationListener)
+                    }
+                    return@schedule
+                }
+
                 val reply = store.marker + cleanedReply
 
                 // ── Deliver via RemoteInput ───────────────────────────────────
@@ -178,9 +203,13 @@ class AriaNotificationListener : NotificationListenerService() {
                     store.logEvent("Reply delivered through RemoteInput to $conversationKey", true)
                     store.recordResponse(System.currentTimeMillis() - now)
 
-                    // ── Follow-up tracking ─────────────────────────────────────
+                    // ── Follow-up tracking + 3-min per-contact Handover Silence ─
                     if (commitment != null) {
                         val isNew = store.addFollowUp(conversationKey, commitment)
+                        if (store.handoverSilenceEnabled && !synthetic) {
+                            store.startHandoverSilence(conversationKey)
+                            store.logEvent("Handover silence started for $conversationKey (3 min)", null)
+                        }
                         store.logEvent(if (isNew) "Follow-up task created: $commitment" else "Follow-up task updated (already had one pending for $conversationKey): $commitment", null)
                         FollowUpNotifier.refresh(this@AriaNotificationListener)
                     }
@@ -236,6 +265,7 @@ class AriaNotificationListener : NotificationListenerService() {
 
         // WhatsApp summary lines like "3 new messages" or "2 new messages from John"
         private val SUMMARY_PATTERN = Regex("^\\d+\\s+new messages?(?:\\s+from\\s+.+)?$", RegexOption.IGNORE_CASE)
+        private val NO_REPLY_PATTERN = Regex("\\[\\[\\s*NO_REPLY\\s*\\]\\]", RegexOption.IGNORE_CASE)
 
         /**
          * "Die catcher" — forces Android to rebind the listener if the OS unbound it

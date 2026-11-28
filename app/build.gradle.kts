@@ -11,8 +11,8 @@ android {
         applicationId = "com.aria.reply"
         minSdk = 26
         targetSdk = 35
-        versionCode = 53
-        versionName = "53.0"
+        versionCode = 55
+        versionName = "55.0"
     }
 
     compileOptions {

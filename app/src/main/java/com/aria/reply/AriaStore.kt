@@ -68,6 +68,33 @@ class AriaStore(context: Context) {
         get() = prefs.getBoolean("reply_groups", true); set(v) = prefs.edit().putBoolean("reply_groups", v).apply()
     var keepAlive: Boolean
         get() = prefs.getBoolean("keep_alive", true); set(v) = prefs.edit().putBoolean("keep_alive", v).apply()
+    var dedupeEnabled: Boolean
+        get() = prefs.getBoolean("dedupe_enabled", true); set(v) = prefs.edit().putBoolean("dedupe_enabled", v).apply()
+    var smartSilence: Boolean
+        get() = prefs.getBoolean("smart_silence", true); set(v) = prefs.edit().putBoolean("smart_silence", v).apply()
+    var handoverSilenceEnabled: Boolean
+        get() = prefs.getBoolean("handover_silence", true); set(v) = prefs.edit().putBoolean("handover_silence", v).apply()
+
+    fun startHandoverSilence(sender: String, durationMs: Long = 180_000L) {
+        val key = "handover_until_${sender.trim().lowercase()}"
+        prefs.edit().putLong(key, System.currentTimeMillis() + durationMs).apply()
+    }
+
+    fun clearHandoverSilence(sender: String) {
+        val key = "handover_until_${sender.trim().lowercase()}"
+        prefs.edit().remove(key).apply()
+    }
+
+    fun handoverSilenceRemainingSec(sender: String): Long {
+        val key = "handover_until_${sender.trim().lowercase()}"
+        val until = prefs.getLong(key, 0L)
+        val rem = (until - System.currentTimeMillis()) / 1000L
+        if (rem <= 0L) {
+            if (until > 0L) prefs.edit().remove(key).apply()
+            return 0L
+        }
+        return rem
+    }
 
     // ── Contact filter (exceptions) ──────────────────────────────────────────
     /** "NONE" = reply to everyone, "BLOCKLIST" = never reply to listed names, "WHITELIST" = only reply to listed names. */
@@ -375,11 +402,16 @@ class AriaStore(context: Context) {
     fun pendingFollowUps(): List<FollowUpTask> = followUps().filter { !it.done }
 
     fun markFollowUpDone(id: String) {
+        var doneSender: String? = null
         val updated = prefs.getStringSet("followups", emptySet()).orEmpty().map { raw ->
             val p = raw.split('|', limit = 5)
-            if (p.size >= 5 && p[0] == id) "${p[0]}|${p[1]}|${p[2]}|${p[3]}|true" else raw
+            if (p.size >= 5 && p[0] == id) {
+                doneSender = unescape(p[2])
+                "${p[0]}|${p[1]}|${p[2]}|${p[3]}|true"
+            } else raw
         }.toSet()
         prefs.edit().putStringSet("followups", updated).apply()
+        doneSender?.let { clearHandoverSilence(it) }
     }
 
     fun clearDoneFollowUps() {

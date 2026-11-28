@@ -133,15 +133,18 @@ class FollowUpsActivity : Activity() {
         addView(tv(if (t.done) "✓" else "○", 20f, if (t.done) sage else gold).apply {
             typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
             if (!t.done) setOnClickListener {
+                val whoName = store.resolvedName(t.sender)
                 store.markFollowUpDone(t.id); FollowUpNotifier.refresh(this@FollowUpsActivity)
-                Toast.makeText(this@FollowUpsActivity, "Done ✓", Toast.LENGTH_SHORT).show(); render()
+                Toast.makeText(this@FollowUpsActivity, "Handed over ✓ — AI re-enabled for $whoName", Toast.LENGTH_SHORT).show(); render()
             }
         }, LinearLayout.LayoutParams(dp(42), dp(42)).apply { setMargins(0, 0, dp(6), 0) })
         val col = LinearLayout(this@FollowUpsActivity).apply { orientation = LinearLayout.VERTICAL }
         col.addView(tv(t.commitment, 14f, if (t.done) muted else ink))
         val who = if (t.sender.trim().lowercase() in testNames) "Test" else store.resolvedName(t.sender)
         val made = SimpleDateFormat("dd MMM • HH:mm", Locale.getDefault()).format(Date(t.createdAt))
-        col.addView(tv("$who · Made $made", 11f, muted).apply { setPadding(0, dp(3), 0, 0) })
+        val remSec = if (!t.done) store.handoverSilenceRemainingSec(t.sender) else 0L
+        val subText = if (remSec > 0L) "$who · Made $made · AI silent (${remSec}s left — tick ○ to re-enable)" else "$who · Made $made"
+        col.addView(tv(subText, 11f, if (remSec > 0L) gold else muted).apply { setPadding(0, dp(3), 0, 0) })
         addView(col, LinearLayout.LayoutParams(0, -2, 1f))
     }
 }

@@ -1015,7 +1015,12 @@ class MainActivity : Activity() {
             val sw = Switch(this).apply { isChecked = get(); setOnCheckedChangeListener { _, c -> set(c) } }
             return settingRow(iconRes, title, sub, chevron = false, trailing = sw)
         }
-        l.addView(group(toggleRow(R.drawable.ic_bolt, "24/7 Keep-Alive Service", "Keeps Aria running if swiped from Recents", { store.keepAlive }, { v -> store.keepAlive = v; AriaKeepAliveService.sync(this); toast(if (v) "Keep-Alive ON" else "Keep-Alive OFF") })))
+        l.addView(group(
+            toggleRow(R.drawable.ic_bolt, "24/7 Keep-Alive Service", "Keeps Aria running if swiped from Recents", { store.keepAlive }, { v -> store.keepAlive = v; AriaKeepAliveService.sync(this); toast(if (v) "Keep-Alive ON" else "Keep-Alive OFF") }),
+            toggleRow(R.drawable.ic_reset, "Message Deduplication", "Turn off to allow repeated notifications & messages", { store.dedupeEnabled }, { v -> store.dedupeEnabled = v; toast(if (v) "Deduplication ON" else "Deduplication OFF") }),
+            toggleRow(R.drawable.ic_chat, "Smart Silence", "AI can skip replying with [[NO_REPLY]] when no reply is needed", { store.smartSilence }, { v -> store.smartSilence = v; toast(if (v) "Smart Silence ON" else "Smart Silence OFF") }),
+            toggleRow(R.drawable.ic_clock, "Handover Silence (3 min)", "Pause AI for 3 min per contact after handover until ticked in Follow-ups", { store.handoverSilenceEnabled }, { v -> store.handoverSilenceEnabled = v; toast(if (v) "Handover Silence ON" else "Handover Silence OFF") })
+        ))
 
         // ── Replies ───────────────────────────────────────────────────────────
         l.addView(sec("Replies"))
